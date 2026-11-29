@@ -89,6 +89,7 @@ from src.utils.ssrf import GuardedYoutubeDL, SsrfBlocked, SSRF_BLOCKED, check_ur
 from src.utils.logger import get_logger
 from src.utils.error_responses import public_error_message, redact_sensitive
 from src.processors.ytdlp_youtube_opts import classify_youtube_access_error, default_js_runtimes
+from src.utils.performance_tracker import mark_no_model
 
 logger = get_logger(process_id="media-api")
 
@@ -456,6 +457,8 @@ class MediaResolveEndpoint(Resource):
     @media_ns.expect(request_model)
     @media_ns.doc(description="Loest eine Webseiten-/Player-Adresse per yt-dlp zur direkten Medienadresse auf. Unbekannte Seiten sind ein Fehler. Optional `cookies` (Netscape-Format) fuer diesen Aufruf.")
     def post(self) -> Union[Dict[str, Any], Tuple[Dict[str, Any], int]]:
+        # Aufloesen, Laden und Untertitel rufen kein Modell: kostenlos, nicht „unbekannt".
+        mark_no_model()
         payload: Dict[str, Any] = request.get_json(silent=True) or {}
         url = _read_url(payload)
         if not url:
@@ -489,6 +492,8 @@ class MediaPlaylistEndpoint(Resource):
     @media_ns.expect(request_model)
     @media_ns.doc(description="Loest eine Playlist-Adresse per yt-dlp flach auf (Titel, Besitzer, Beschreibung, Eintraege mit Position, Id, Adresse, Titel, Dauer). Private oder geloeschte Eintraege stehen mit Grund in der Liste. Keine Playlist oder leere Playlist ist ein Fehler. Optional `cookies` (Netscape-Format) fuer diesen Aufruf.")
     def post(self) -> Union[Dict[str, Any], Tuple[Dict[str, Any], int]]:
+        # Aufloesen, Laden und Untertitel rufen kein Modell: kostenlos, nicht „unbekannt".
+        mark_no_model()
         payload: Dict[str, Any] = request.get_json(silent=True) or {}
         url = _read_url(payload)
         if not url:
@@ -522,6 +527,8 @@ class MediaDownloadEndpoint(Resource):
     @media_ns.expect(request_model)
     @media_ns.doc(description="Laedt das Medium einer Webseiten-/Player-Adresse per yt-dlp (ffmpeg fuer Streams) und liefert die Datei; Metadaten in X-Media-*-Headern. Optional `cookies` (Netscape-Format) fuer diesen Aufruf.")
     def post(self) -> Union[Response, Tuple[Dict[str, Any], int]]:
+        # Aufloesen, Laden und Untertitel rufen kein Modell: kostenlos, nicht „unbekannt".
+        mark_no_model()
         payload: Dict[str, Any] = request.get_json(silent=True) or {}
         url = _read_url(payload)
         if not url:

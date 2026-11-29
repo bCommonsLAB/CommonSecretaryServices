@@ -50,6 +50,7 @@ from src.processors.subtitle_tracks import (
 from src.utils.error_responses import public_error_message, redact_sensitive
 from src.utils.logger import get_logger
 from src.utils.ssrf import GuardedYoutubeDL, SsrfBlocked, SSRF_BLOCKED, check_url
+from src.utils.performance_tracker import mark_no_model
 
 logger = get_logger(process_id="media-api")
 
@@ -141,6 +142,8 @@ class MediaSubtitlesEndpoint(Resource):
     @media_ns.expect(subtitle_request_model)
     @media_ns.doc(description="Liefert die Untertitel einer Videoseite als Transkript mit Zeitmarken, ohne das Medium zu laden. Vorrang: von Hand gepflegte Spur der gewuenschten Sprache, sonst die automatische Spur in der Originalsprache; uebersetzte Spuren nie. Ohne brauchbare Spur 422 SUBTITLES_NOT_AVAILABLE mit Grund. Optional `sprache` und `cookies`.")
     def post(self) -> Union[Dict[str, Any], Tuple[Dict[str, Any], int]]:
+        # Aufloesen, Laden und Untertitel rufen kein Modell: kostenlos, nicht „unbekannt".
+        mark_no_model()
         payload: Dict[str, Any] = request.get_json(silent=True) or {}
         url = _read_url(payload)
         if not url:

@@ -29,8 +29,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, cast
 
 from src.utils.correlation import is_valid_correlation_id, sanitize_correlation
 
+from src.core.llm.usage_block import usage_rows
+
 from .metrics_repository import (
     COST_CACHE,
+    COST_FREE,
     COST_KNOWN,
     COST_PARTIAL,
     COST_UNKNOWN,
@@ -49,6 +52,7 @@ USAGE_PROJECTION: Dict[str, int] = {
     "status": 1,
     "async_processing": 1,
     "from_cache": 1,
+    "no_model": 1,
     "total_duration": 1,
     "endpoint": 1,
     "correlation": 1,
@@ -175,7 +179,7 @@ def _empty_sum() -> Dict[str, Any]:
         "requests": 0,
         "total_tokens": 0,
         "amount": 0.0,
-        "counts": {COST_KNOWN: 0, COST_PARTIAL: 0, COST_UNKNOWN: 0, COST_CACHE: 0},
+        "counts": {COST_KNOWN: 0, COST_PARTIAL: 0, COST_UNKNOWN: 0, COST_CACHE: 0, COST_FREE: 0},
     }
 
 
@@ -183,23 +187,32 @@ def _add(total: Dict[str, Any], doc: Mapping[str, Any]) -> None:
     resources = _resources(doc)
     total["requests"] += 1
     total["total_tokens"] += int(resources.get("total_tokens", 0) or 0)
-    total["amount"] += float(resources.get("total_cost", 0.0) or 0.0)
-    total["counts"][cost_status(dict(doc))] += 1
+    status = cost_status(dict(doc))
+    # Ein Betrag an einem Eintrag ohne bekannten Preis ist keiner (alte Eintraege
+    # trugen dort eine Schaetzung): er darf in keine Untergrenze einfliessen.
+    if status in (COST_KNOWN, COST_PARTIAL):
+        total["amount"] += float(resources.get("total_cost", 0.0) or 0.0)
+    total["counts"][status] += 1
 
 
 def _sum_status(counts: Mapping[str, int]) -> str:
     """
     Kostenstatus einer Summe:
-      known   - jeder Eintrag hat einen Preis (Cache-Treffer zaehlen als $0)
-      cache   - nur Cache-Treffer, kein Modell lief
+      known   - jeder Eintrag hat einen feststehenden Betrag (Cache-Treffer und
+                kostenlose Wege zaehlen als $0), mindestens einer davon mit Preis
+      free    - nur kostenlose Wege (und Cache-Treffer), kein Modell lief
+      cache   - nur Cache-Treffer
       unknown - kein Eintrag hat einen Preis
       partial - gemischt: der Betrag ist eine Untergrenze
     """
     known, partial = counts[COST_KNOWN], counts[COST_PARTIAL]
-    unknown, cache = counts[COST_UNKNOWN], counts[COST_CACHE]
+    unknown, cache, free = counts[COST_UNKNOWN], counts[COST_CACHE], counts[COST_FREE]
     if partial == 0 and unknown == 0:
-        return COST_KNOWN if known > 0 else COST_CACHE
+        if known > 0:
+            return COST_KNOWN
+        return COST_FREE if free > 0 else COST_CACHE
     if known == 0 and partial == 0:
+        # Kein Eintrag mit Preis; $0-Eintraege allein ergeben keine Untergrenze.
         return COST_UNKNOWN
     return COST_PARTIAL
 
@@ -266,5 +279,8 @@ def map_usage_entry(doc: Mapping[str, Any]) -> Dict[str, Any]:
         # Alte Eintraege zaehlen Aufrufe mit/ohne Preis nicht: None statt 0.
         "priced_requests": _count_or_none(resources, "priced_requests"),
         "unpriced_requests": _count_or_none(resources, "unpriced_requests"),
+        # Je Modell-Aufruf Zweck, Modell, Menge, Einheit, Kosten; None bei alten
+        # Eintraegen, die das nicht gespeichert haben.
+        "requests": usage_rows(resources.get("requests")) if "requests" in resources else None,
         "correlation": sanitize_correlation(doc.get("correlation")),
     }

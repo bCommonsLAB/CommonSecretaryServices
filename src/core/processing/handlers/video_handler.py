@@ -28,6 +28,7 @@ from src.core.models.job_models import Job, JobProgress, JobResults
 from src.core.models.video import VideoSource
 from src.core.resource_tracking import ResourceCalculator
 from src.processors.video_processor import VideoProcessor
+from src.core.llm.usage_block import with_usage
 
 
 async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCalculator) -> None:
@@ -60,6 +61,14 @@ async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCal
     target_language = str(getattr(params, "target_language", "de") or "de")
     template: Optional[str] = getattr(params, "template", None)
     use_cache: bool = bool(getattr(params, "use_cache", True))
+    # translate=false: Transkript bleibt in der Originalsprache (wie beim Audio-Job).
+    # Die Route legt einen bool ab; fehlt er (aeltere Jobs), gilt True.
+    translate_any: Any = getattr(params, "translate", None)
+    if translate_any is None:
+        translate_any = extra.get("translate", True)
+    if not isinstance(translate_any, bool):
+        raise ValueError(f"Job-Parameter 'translate' muss bool sein, nicht {translate_any!r}")
+    translate: bool = translate_any
     # force_refresh: für zukünftige VideoProcessor-Erweiterung; aktuell nicht genutzt
     _ = bool(getattr(params, "force_refresh", False))
 
@@ -134,6 +143,7 @@ async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCal
             source_language=source_language,
             template=template,
             use_cache=use_cache,
+            translate=translate,
         )
 
         status_value = getattr(result, "status", None)
@@ -197,7 +207,7 @@ async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCal
             }
             try:
                 repo.add_log_entry(job.job_id, "info", f"Sende Webhook-Callback an {callback_url}")
-                resp = post_webhook(url=str(callback_url), json=payload_final, headers=headers_final, timeout=30)
+                resp = post_webhook(url=str(callback_url), json=with_usage(payload_final), headers=headers_final, timeout=30)
                 repo.add_log_entry(
                     job.job_id,
                     "info",
@@ -225,7 +235,7 @@ async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCal
                     "data": None,
                 }
                 repo.add_log_entry(job.job_id, "info", f"Sende Error-Webhook an {callback_url}")
-                post_webhook(url=str(callback_url), json=error_payload, headers=error_headers, timeout=30)
+                post_webhook(url=str(callback_url), json=with_usage(error_payload), headers=error_headers, timeout=30)
             except Exception as webhook_err:
                 repo.add_log_entry(job.job_id, "error", f"Error-Webhook fehlgeschlagen: {str(webhook_err)}")
         raise

@@ -32,6 +32,7 @@ from src.core.models.job_models import Job, JobProgress, JobResults
 from src.core.resource_tracking import ResourceCalculator
 from src.processors.pdf_processor import PDFProcessor
 from src.processors.office._common import guess_soffice_path
+from src.core.llm.usage_block import with_usage
 
 
 def _convert_office_to_pdf(input_path: Path, output_dir: Path) -> Path:
@@ -293,7 +294,7 @@ async def handle_office_via_pdf_job(job: Job, repo: Any, resource_calculator: Re
             "data": data_section,
         }
         try:
-            post_webhook(url=str(callback_url), json=payload_final, headers=headers, timeout=30)
+            post_webhook(url=str(callback_url), json=with_usage(payload_final), headers=headers, timeout=30)
         except Exception:
             repo.add_log_entry(job.job_id, "error", "Webhook-POST fehlgeschlagen")
 

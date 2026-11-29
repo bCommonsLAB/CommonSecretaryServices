@@ -25,7 +25,12 @@ from ...models.llm import LLMRequest
 from ..protocols import LLMProvider
 from ..use_cases import UseCase
 from ..transcription_context import TranscriptionContext, build_context_params
-from ..transcription_cost import billed_seconds, estimate_transcription_cost
+from ..transcription_cost import (
+    billed_seconds,
+    estimate_transcription_cost,
+    estimate_transcription_token_cost,
+    token_split,
+)
 from ..transcription_quality import (
     audio_duration,
     plan_transcription_request,
@@ -272,6 +277,10 @@ class OpenAIProvider:
             # erfunden) und der Preis kommt aus den Sekunden.
             seconds_billed = billed_seconds(response)
             cost = estimate_transcription_cost(model, seconds_billed)
+            # Token-Abrechnung: Preis aus der Aufteilung, die der Anbieter nennt.
+            split = token_split(response)
+            if seconds_billed is None:
+                cost = estimate_transcription_token_cost(model, split)
             tokens = 0
             if seconds_billed is None:
                 if hasattr(response, 'usage') and response.usage:
@@ -335,6 +344,10 @@ class OpenAIProvider:
                 duration=duration,
                 processor="OpenAIProvider",
                 cost=cost,
+                seconds=seconds_billed,
+                # Eingabe = Text + Audio; die Aufteilung nennt nur der Anbieter.
+                prompt_tokens=(split[0] + split[1]) if split is not None else None,
+                completion_tokens=split[2] if split is not None else None,
             )
 
             return transcription_result, llm_request
@@ -402,6 +415,10 @@ class OpenAIProvider:
             # gibt es nur fuer Modelle mit Listenpreis je Minute.
             seconds_billed = billed_seconds(response)
             cost = estimate_transcription_cost(model, seconds_billed)
+            # Token-Abrechnung: Preis aus der Aufteilung, die der Anbieter nennt.
+            split = token_split(response)
+            if seconds_billed is None:
+                cost = estimate_transcription_token_cost(model, split)
             tokens = 0
             if seconds_billed is None:
                 usage = getattr(response, "usage", None)
@@ -418,6 +435,10 @@ class OpenAIProvider:
                 duration=duration,
                 processor="OpenAIProvider",
                 cost=cost,
+                seconds=seconds_billed,
+                # Eingabe = Text + Audio; die Aufteilung nennt nur der Anbieter.
+                prompt_tokens=(split[0] + split[1]) if split is not None else None,
+                completion_tokens=split[2] if split is not None else None,
             )
             return response, llm_request, list(applied.dropped)
 

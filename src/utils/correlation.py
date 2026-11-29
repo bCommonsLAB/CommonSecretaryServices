@@ -30,10 +30,24 @@ CORRELATION_HEADER_FIELDS: Dict[str, str] = {
 # Kennungen: UUIDs, Mongo-Ids, Slugs. Kein Leerraum, kein Freitext.
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 
+# Die Kennung der Quelldatei darf laenger sein: Speicher-Ids sind oft das Base64
+# eines Pfads. Der Aufrufer sendet sie kopfzeilentauglich als ``b64u:<base64url
+# ohne Fuellzeichen>`` (oder ``sha256:<hex>``, wenn auch das zu lang waere) —
+# derselbe Zeichenvorrat, nur mehr Zeichen. KnowledgeScout: src/lib/secretary/korrelation.ts.
+SOURCE_ITEM_ID_MAX_LENGTH = 512
+_LONG_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:\-]{1,%d}$" % SOURCE_ITEM_ID_MAX_LENGTH)
+_LONG_ID_FIELDS = frozenset({"source_item_id"})
 
-def is_valid_correlation_id(value: str) -> bool:
-    """True, wenn der Wert wie eine Kennung aussieht (max. 128 Zeichen)."""
-    return bool(_ID_PATTERN.match(value))
+
+def is_valid_correlation_id(value: str, field_name: str = "") -> bool:
+    """
+    True, wenn der Wert wie eine Kennung aussieht.
+
+    Hoechstens 128 Zeichen; fuer ``source_item_id`` hoechstens
+    SOURCE_ITEM_ID_MAX_LENGTH.
+    """
+    pattern = _LONG_ID_PATTERN if field_name in _LONG_ID_FIELDS else _ID_PATTERN
+    return bool(pattern.match(value))
 
 
 def correlation_from_headers(headers: Mapping[str, str]) -> Dict[str, str]:
@@ -53,7 +67,7 @@ def correlation_from_headers(headers: Mapping[str, str]) -> Dict[str, str]:
         if raw is None:
             continue
         value = raw.strip()
-        if value and is_valid_correlation_id(value):
+        if value and is_valid_correlation_id(value, field_name):
             result[field_name] = value
     return result
 
@@ -61,11 +75,11 @@ def correlation_from_headers(headers: Mapping[str, str]) -> Dict[str, str]:
 def rejected_correlation_headers(headers: Mapping[str, str]) -> list[str]:
     """Namen der gesendeten Korrelations-Header, deren Wert verworfen wurde."""
     rejected: list[str] = []
-    for header in CORRELATION_HEADER_FIELDS:
+    for header, field_name in CORRELATION_HEADER_FIELDS.items():
         raw: Optional[str] = headers.get(header)
         if raw is None:
             continue
-        if not is_valid_correlation_id(raw.strip()):
+        if not is_valid_correlation_id(raw.strip(), field_name):
             rejected.append(header)
     return rejected
 
@@ -91,7 +105,7 @@ def sanitize_correlation(raw: Any) -> Dict[str, str]:
         if field_name not in known_fields or not isinstance(value, str):
             continue
         cleaned = value.strip()
-        if cleaned and is_valid_correlation_id(cleaned):
+        if cleaned and is_valid_correlation_id(cleaned, str(field_name)):
             result[str(field_name)] = cleaned
     return result
 

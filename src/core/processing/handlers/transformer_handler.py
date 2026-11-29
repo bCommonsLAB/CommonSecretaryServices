@@ -45,6 +45,7 @@ from src.core.models.job_models import Job, JobProgress
 from src.core.resource_tracking import ResourceCalculator
 from src.core.models.enums import ProcessingStatus
 from src.processors.transformer_processor import TransformerProcessor
+from src.core.llm.usage_block import with_usage
 
 
 async def handle_transformer_template_job(job: Job, repo: Any, resource_calculator: ResourceCalculator) -> None:
@@ -189,7 +190,7 @@ async def handle_transformer_template_job(job: Job, repo: Any, resource_calculat
             traced_webhook_post(
                 job.job_id,
                 str(callback_url),
-                json=payload_final,
+                json=with_usage(payload_final),
                 headers=headers,
                 timeout=30,
             )

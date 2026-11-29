@@ -43,6 +43,12 @@ from ..validation import (
     is_positive, is_valid_iso_date
 )
 
+# Abrechnungseinheiten eines Aufrufs (LLMRequest.unit, Block ``usage``).
+UNIT_TOKENS = "tokens"
+UNIT_PAGES = "pages"
+UNIT_SECONDS = "seconds"
+
+
 @dataclass(frozen=True)
 class LLModel:
     """
@@ -96,6 +102,9 @@ class LLMRequest:
         timestamp: Zeitstempel der Anfrage (ISO 8601)
         prompt_tokens: Eingabe-Tokens laut Provider-usage (None = nicht gemeldet)
         completion_tokens: Ausgabe-Tokens laut Provider-usage (None = nicht gemeldet)
+        pages: Abgerechnete Seiten (OCR); None = der Aufruf rechnet nicht nach Seiten
+        seconds: Abgerechnete Sekunden (Transkription nach Dauer); None = nicht nach Dauer
+        failed: True = der Aufruf ist gescheitert; der Verbrauch ist trotzdem angefallen
     """
     model: str
     purpose: str
@@ -110,6 +119,19 @@ class LLMRequest:
     # None heisst „der Provider hat die Aufteilung nicht gemeldet" — nie schätzen.
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
+    # Abrechnungsgroesse neben den Tokens. None heisst „rechnet nicht so ab".
+    pages: Optional[int] = None
+    seconds: Optional[float] = None
+    failed: bool = False
+
+    @property
+    def unit(self) -> str:
+        """Abrechnungseinheit des Aufrufs: pages, seconds oder tokens."""
+        if self.pages is not None:
+            return UNIT_PAGES
+        if self.seconds is not None:
+            return UNIT_SECONDS
+        return UNIT_TOKENS
 
     def __post_init__(self) -> None:
         """Validiert die Felder nach der Initialisierung."""
@@ -131,6 +153,10 @@ class LLMRequest:
             raise ValueError("prompt_tokens muss nicht-negativ sein")
         if self.completion_tokens is not None and self.completion_tokens < 0:
             raise ValueError("completion_tokens muss nicht-negativ sein")
+        if self.pages is not None and self.pages < 0:
+            raise ValueError("pages muss nicht-negativ sein")
+        if self.seconds is not None and self.seconds < 0:
+            raise ValueError("seconds muss nicht-negativ sein")
 
     def to_dict(self) -> Dict[str, Any]:
         """Konvertiert den Request in ein Dictionary."""
@@ -149,6 +175,12 @@ class LLMRequest:
             result["prompt_tokens"] = self.prompt_tokens
         if self.completion_tokens is not None:
             result["completion_tokens"] = self.completion_tokens
+        if self.pages is not None:
+            result["pages"] = self.pages
+        if self.seconds is not None:
+            result["seconds"] = self.seconds
+        if self.failed:
+            result["failed"] = True
         return result
 
     @classmethod
@@ -168,6 +200,12 @@ class LLMRequest:
         for key in ("prompt_tokens", "completion_tokens"):
             if data.get(key) is not None:
                 kwargs[key] = int(data[key])
+        if data.get("pages") is not None:
+            kwargs["pages"] = int(data["pages"])
+        if data.get("seconds") is not None:
+            kwargs["seconds"] = float(data["seconds"])
+        if data.get("failed") is True:
+            kwargs["failed"] = True
         return cls(**kwargs)
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@ OpenRouter legt `usage.cost` (USD) an das Usage-Objekt. Je nach SDK-Version
 liegt das Feld am Objekt, in `model_extra` oder in einem Dict.
 """
 
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 
 def extract_usage_cost(usage: Any) -> float:
@@ -41,6 +41,27 @@ def extract_usage_tokens(usage: Any) -> int:
     except (TypeError, ValueError):
         return 0
     return value if value > 0 else 0
+
+
+def extract_usage_split(usage: Any) -> Tuple[Optional[int], Optional[int]]:
+    """
+    Liest (prompt_tokens, completion_tokens) aus einem Usage-Objekt.
+
+    Returns:
+        Je Feld die gemeldete Zahl oder None, wenn der Provider sie nicht
+        liefert. Geschaetzt wird nichts.
+    """
+    def _count(name: str) -> Optional[int]:
+        raw: Any = _read_usage_field(usage, name)
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return value if value >= 0 else None
+
+    return _count("prompt_tokens"), _count("completion_tokens")
 
 
 def _read_usage_field(usage: Any, field_name: str) -> Optional[Any]:

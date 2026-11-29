@@ -416,6 +416,8 @@ class WhisperTranscriber:
         logger: Optional[ProcessingLogger] = None,
         processor: Optional[str] = None,
         cost: float = 0.0,
+        source: Optional[LLMRequest] = None,
+        failed: bool = False,
     ) -> LLMRequest:
         """
         Zentrale Methode für LLMRequest-Erstellung, Tracking und Debug-Logging.
@@ -431,6 +433,10 @@ class WhisperTranscriber:
             logger: Optional, Logger für Debug-Ausgaben
             processor: Optional, Name des aufrufenden Processors
             cost: Optional, Kosten in USD (aus Provider-LLMRequest durchreichen)
+            source: Optional, der LLMRequest des Providers. Von ihm kommen die
+                Aufteilung der Tokens (Eingabe/Ausgabe) und die Abrechnungsgroesse
+                (Seiten, Sekunden) — sie gingen sonst auf diesem Weg verloren.
+            failed: True = der Aufruf ist gescheitert, der Verbrauch aber angefallen
             
         Returns:
             LLMRequest: Der erstellte Request
@@ -442,6 +448,14 @@ class WhisperTranscriber:
             from src.core.llm.usage_cost import extract_usage_cost
             effective_cost = extract_usage_cost(getattr(response, "usage", None))
 
+        # Aufteilung der Tokens: vom Provider-Request, sonst aus usage der Antwort.
+        # None bleibt None — geschaetzt wird nichts.
+        prompt_tokens: Optional[int] = source.prompt_tokens if source is not None else None
+        completion_tokens: Optional[int] = source.completion_tokens if source is not None else None
+        if source is None and response is not None:
+            from src.core.llm.usage_cost import extract_usage_split
+            prompt_tokens, completion_tokens = extract_usage_split(getattr(response, "usage", None))
+
         request = LLMRequest(
             model=model or self.model,
             purpose=purpose,
@@ -449,6 +463,11 @@ class WhisperTranscriber:
             duration=duration,
             processor=processor or self.__class__.__name__,
             cost=effective_cost,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            pages=source.pages if source is not None else None,
+            seconds=source.seconds if source is not None else None,
+            failed=failed or (source.failed if source is not None else False),
         )
 
         # Tracking im BaseProcessor 
@@ -570,6 +589,7 @@ class WhisperTranscriber:
                     duration=llm_request.duration,
                     model=llm_request.model,
                     cost=llm_request.cost,
+                    source=llm_request,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     logger=logger,
@@ -725,6 +745,7 @@ class WhisperTranscriber:
                     duration=llm_request.duration,
                     model=llm_request.model,
                     cost=llm_request.cost,
+                    source=llm_request,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     logger=logger,
@@ -854,6 +875,7 @@ class WhisperTranscriber:
                     duration=llm_request.duration,
                     model=llm_request.model,
                     cost=llm_request.cost,
+                    source=llm_request,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     logger=logger,
@@ -1349,6 +1371,20 @@ class WhisperTranscriber:
             
             # Validiere und bereinige die LLM-Antwort (für beide Fälle)
             if not raw_content or not raw_content.strip():
+                # Der Aufruf hat stattgefunden und kostet: erst verbuchen, dann
+                # abbrechen. Sonst fehlen Modell und Verbrauch in der Metrik.
+                if llm_request:
+                    self.create_llm_request(
+                        purpose="template_transform",
+                        tokens=llm_request.tokens,
+                        duration=llm_request.duration,
+                        model=llm_request.model,
+                        cost=llm_request.cost,
+                        source=llm_request,
+                        logger=logger,
+                        processor=processor,
+                        failed=True,
+                    )
                 raise ValueError("Leere Antwort vom LLM erhalten")
 
             # JSON parsen: direkt, bereinigt, sonst Reparaturstufe 2 (json_repair).
@@ -1384,10 +1420,12 @@ class WhisperTranscriber:
                         duration=llm_request.duration,
                         model=llm_request.model,
                         cost=llm_request.cost,
+                        source=llm_request,
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
                         logger=logger,
-                        processor=processor
+                        processor=processor,
+                        failed=True,
                     )
                 return TransformationResult(
                     text="Fehler bei der Template-Transformation: LLM lieferte kein gültiges JSON",
@@ -1426,6 +1464,7 @@ class WhisperTranscriber:
                     duration=llm_request.duration,
                     model=llm_request.model,
                     cost=llm_request.cost,
+                    source=llm_request,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     logger=logger,
@@ -1896,14 +1935,16 @@ class WhisperTranscriber:
                         duration_ms=duration
                     )
 
-                # Fehlgeschlagenen Whisper-Aufruf tracken (tokens=1 Minimum, da LLMRequest positive Werte erfordert)
+                # Fehlgeschlagenen Whisper-Aufruf tracken. 0 Tokens: gemeldet wurde nichts,
+                # und eine erfundene 1 staende sonst als Verbrauch in der Metrik.
                 try:
                     self.create_llm_request(
                         processor=processor,
                         purpose="transcription_failed",
-                        tokens=1,
+                        tokens=0,
                         duration=duration,
-                        model=self.model
+                        model=self.model,
+                        failed=True,
                     )
                 except (ValueError, Exception):
                     pass
@@ -1953,6 +1994,7 @@ class WhisperTranscriber:
                     duration=duration,
                     model=self.model,
                     cost=provider_request.cost,
+                    source=provider_request,
                 )
             # Direkter Client-Aufruf ohne Provider: nur tracken, wenn Tokens da sind.
             elif tokens > 0:

@@ -41,10 +41,17 @@ METRICS_TTL_SECONDS: int = 365 * 24 * 60 * 60
 #   partial - einige ja, einige nicht: Betrag ist eine Untergrenze
 #   unknown - kein Preis bekannt (oder ein altes Dokument ohne Zaehlung)
 #   cache   - Ergebnis aus dem Cache, kein Modell lief: wirklich $0
+#   free    - der Weg arbeitet ohne Modell (Office, PDF nativ, Laden einer
+#             Web-Quelle): wirklich $0. Gilt nur, wenn der Weg das ausdruecklich
+#             gemeldet hat (``no_model``) — ein Eintrag ohne Aufruf allein
+#             koennte auch ein nicht erfasstes Modell sein.
 COST_KNOWN = "known"
 COST_PARTIAL = "partial"
 COST_UNKNOWN = "unknown"
 COST_CACHE = "cache"
+COST_FREE = "free"
+# Status, bei denen der Betrag feststeht (auch wenn er 0 ist).
+COST_SETTLED = (COST_KNOWN, COST_CACHE, COST_FREE)
 UNKNOWN_COST_TEXT = "?"
 
 
@@ -114,6 +121,8 @@ def cost_status(doc: Dict[str, Any]) -> str:
             return COST_KNOWN
         if priced > 0:
             return COST_PARTIAL
+        if unpriced == 0 and doc.get("no_model") is True and not _models_of(resources):
+            return COST_FREE
         return COST_UNKNOWN
 
     return COST_KNOWN if total_cost > 0.0 else COST_UNKNOWN
@@ -121,7 +130,7 @@ def cost_status(doc: Dict[str, Any]) -> str:
 
 def cost_text(status: str, amount: float) -> str:
     """Anzeige fuer eine Anfrage: Betrag, „Betrag + ?" oder „?"."""
-    if status == COST_CACHE:
+    if status in (COST_CACHE, COST_FREE):
         return format_cost(0.0)
     if status == COST_KNOWN:
         return format_cost(amount)
@@ -135,6 +144,7 @@ _COST_HINTS: Dict[str, str] = {
     COST_PARTIAL: "Untergrenze: für einen Teil der Modellaufrufe liefert der Provider keinen Preis",
     COST_UNKNOWN: "Preis unbekannt: der Provider liefert keinen Betrag (z. B. OpenAI, Voyage)",
     COST_CACHE: "Ergebnis aus dem Cache, kein Modellaufruf",
+    COST_FREE: "Kostenlos: dieser Weg arbeitet ohne Modell",
 }
 
 
@@ -239,7 +249,7 @@ def compute_stats(docs: List[Dict[str, Any]]) -> Dict[str, Any]:
         ps["success_count"] += 1 if is_success else 0
         ps["total_tokens"] += tokens
         # Kosten nur mitteln, wo sie bekannt sind; der Rest wird gezaehlt, nicht als $0 gewertet.
-        if cost_status(doc) in (COST_KNOWN, COST_CACHE):
+        if cost_status(doc) in COST_SETTLED:
             ps["known_cost"] += cost
             ps["known_cost_count"] += 1
         else:

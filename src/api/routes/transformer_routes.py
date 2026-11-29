@@ -934,13 +934,18 @@ def _chat_usage(llm_request: Any, requested_model: str) -> Dict[str, Any]:
 
     Enthaelt nur Zahlen und die Modellkennung, keine Inhalte.
     """
-    raw_cost = float(getattr(llm_request, 'cost', 0.0) or 0.0)
+    # Gemeinsame Quelle mit dem Block ``usage`` der uebrigen Antworten und
+    # Rueckrufe (core/llm/usage_block.py): dieselbe Zeile, dieselben Regeln.
+    from src.core.llm.usage_block import usage_rows
+    from src.utils.performance_tracker import request_row
+
+    row = usage_rows([request_row(llm_request)])[0]
     return {
-        'model': str(getattr(llm_request, 'model', '') or requested_model),
-        'prompt_tokens': getattr(llm_request, 'prompt_tokens', None),
-        'completion_tokens': getattr(llm_request, 'completion_tokens', None),
-        'total_tokens': int(getattr(llm_request, 'tokens', 0) or 0),
-        'cost': raw_cost if raw_cost > 0.0 else None,
+        'model': row['model'] or requested_model,
+        'prompt_tokens': row['prompt_tokens'],
+        'completion_tokens': row['completion_tokens'],
+        'total_tokens': row['tokens'],
+        'cost': row['cost'],
         'cost_currency': 'USD',
     }
 

@@ -521,8 +521,8 @@ class PDFProcessor(CacheableProcessor[PDFProcessingResult]):
         """
         Schreibt Mistral-OCR-Kosten in llm_info und den Dashboard-Tracker.
 
-        Preis: 1 USD / 1000 Seiten. OCR hat keine Token; LLMRequest verlangt
-        tokens > 0, daher Platzhalter 1.
+        Preis: 1 USD / 1000 Seiten. OCR hat keine Tokens: 0 Tokens, die
+        Abrechnungsgroesse steht in ``pages``.
         """
         pages: int = extract_mistral_ocr_pages(ocr_json)
         if pages <= 0:
@@ -532,10 +532,11 @@ class PDFProcessor(CacheableProcessor[PDFProcessingResult]):
             LLMRequest(
                 model=model,
                 purpose="mistral_ocr",
-                tokens=1,
+                tokens=0,
                 duration=0.0,
                 processor="PDFProcessor",
                 cost=cost,
+                pages=pages,
             )
         ])
         self.logger.info(
@@ -1435,6 +1436,12 @@ class PDFProcessor(CacheableProcessor[PDFProcessingResult]):
         else:
             methods_list = [str(extraction_method)]
         
+        # Diese Methoden arbeiten nur lokal (PyMuPDF, Tesseract): kein Modell, also
+        # kostenlos. Mistral-OCR, LLM-Methoden und eine Vorlage verbuchen ihre Aufrufe.
+        if set(methods_list) <= {EXTRACTION_NATIVE, EXTRACTION_OCR, EXTRACTION_BOTH, EXTRACTION_PREVIEW}:
+            from src.utils.performance_tracker import mark_no_model
+            mark_no_model()
+
         # Erzeuge einen einfachen Key nur basierend auf dem Dateipfad/Hash für das Arbeitsverzeichnis
         file_key = file_hash or hashlib.md5(str(file_path).encode()).hexdigest()[:16]
         working_dir = Path(self.temp_dir) / "pdf" / file_key

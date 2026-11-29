@@ -184,13 +184,21 @@ class BaseResponse:
         """Konvertiert die Response in ein Dictionary."""
         process_dict = self.process.to_dict() if self.process else None
             
-        return {
+        result: Dict[str, Any] = {
             'status': self.status.value,
             'request': self.request.to_dict() if self.request else None,
             'process': process_dict,
             'error': self.error.to_dict() if self.error else None,
             'data': self.data.to_dict() if hasattr(self.data, 'to_dict') else self.data
         }
+        # Verbrauch der laufenden Anfrage bzw. des laufenden Jobs — dieselbe Quelle
+        # wie der Metrik-Eintrag. Ohne laufende Messung (Tests, Skripte) fehlt der
+        # Block; ein leerer waere eine Behauptung ueber einen Verbrauch.
+        from src.core.llm.usage_block import current_usage
+        usage = current_usage()
+        if usage is not None:
+            result['usage'] = usage
+        return result
 
     def set_completed(self) -> None:
         """Markiert den Prozess als abgeschlossen."""
