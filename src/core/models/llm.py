@@ -117,8 +117,10 @@ class LLMRequest:
             raise ValueError("model darf nicht leer sein")
         if not is_non_empty_str(self.purpose):
             raise ValueError("purpose darf nicht leer sein")
-        if not is_positive(self.tokens):
-            raise ValueError("tokens muss positiv sein")
+        # 0 ist gueltig: Modelle mit Abrechnung nach Dauer oder Seiten melden keine
+        # Tokens. Eine erfundene 1 stand sonst als Verbrauch in der Metrik.
+        if not is_non_negative(self.tokens):
+            raise ValueError("tokens muss nicht-negativ sein")
         if not is_non_negative(self.duration):
             raise ValueError("duration muss nicht-negativ sein")
         if not is_non_negative(self.cost):

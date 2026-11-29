@@ -1775,7 +1775,10 @@ class WhisperTranscriber:
                             # Die Segmente des Providers (mit Verlaesslichkeitswerten) und die
                             # vom Modell gemeldete Sprache wandern mit — sonst gingen sie hier verloren.
                             class TranscriptionResponse:
-                                def __init__(self, result: TranscriptionResult, usage_tokens: int):
+                                def __init__(self, result: TranscriptionResult, usage_tokens: int, provider_request: LLMRequest):
+                                    # Verbrauch und Preis laut Provider (bei Abrechnung nach
+                                    # Dauer: 0 Tokens und ein Betrag aus den Sekunden).
+                                    self.llm_request = provider_request
                                     self.text = result.text
                                     self.language = result.source_language
                                     self.detected_language = result.detected_language
@@ -1786,7 +1789,7 @@ class WhisperTranscriber:
                                             self.total_tokens = tokens
                                     self.usage = Usage(usage_tokens)
 
-                            response = TranscriptionResponse(transcription_result, llm_request.tokens)
+                            response = TranscriptionResponse(transcription_result, llm_request.tokens, llm_request)
                         else:
                             # Fallback auf direkten Client-Aufruf
                             if isinstance(file_path, Path):
@@ -1937,9 +1940,22 @@ class WhisperTranscriber:
             else:
                 tokens = int(estimated_tokens)
             
-            # LLM-Nutzung tracken mit zentraler Methode
-            # Nur tracken wenn Tokens verbraucht wurden (tokens > 0)
-            if tokens > 0:
+            # LLM-Nutzung tracken mit zentraler Methode.
+            # Kam die Antwort ueber den Provider, gelten dessen Zahlen: bei Abrechnung
+            # nach Dauer sind das 0 Tokens und ein Preis aus den Sekunden. Der Aufruf
+            # wird auch mit 0 Tokens gezaehlt — er hat stattgefunden und kostet.
+            provider_request: Optional[LLMRequest] = getattr(response, "llm_request", None)
+            if provider_request is not None:
+                self.create_llm_request(
+                    processor=processor,
+                    purpose="transcription",
+                    tokens=provider_request.tokens,
+                    duration=duration,
+                    model=self.model,
+                    cost=provider_request.cost,
+                )
+            # Direkter Client-Aufruf ohne Provider: nur tracken, wenn Tokens da sind.
+            elif tokens > 0:
                 self.create_llm_request(
                     processor=processor,
                     purpose="transcription",
