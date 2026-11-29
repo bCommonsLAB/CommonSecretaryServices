@@ -25,6 +25,7 @@ from ...models.llm import LLMRequest
 from ..protocols import LLMProvider
 from ..use_cases import UseCase
 from ..transcription_context import TranscriptionContext, build_context_params
+from ..transcription_cost import billed_seconds, estimate_transcription_cost
 from ..transcription_quality import (
     audio_duration,
     plan_transcription_request,
@@ -266,19 +267,23 @@ class OpenAIProvider:
             # Dauer berechnen
             duration = (time.time() - start_time) * 1000
             
-            # Tokens schätzen oder aus Response extrahieren
+            # Verbrauch: Modelle mit Abrechnung nach Dauer (gpt-transcribe, whisper-1)
+            # melden Sekunden statt Tokens. Dann gibt es keine Tokens (0, nicht
+            # erfunden) und der Preis kommt aus den Sekunden.
+            seconds_billed = billed_seconds(response)
+            cost = estimate_transcription_cost(model, seconds_billed)
             tokens = 0
-            if hasattr(response, 'usage') and response.usage:
-                tokens = response.usage.total_tokens if hasattr(response.usage, 'total_tokens') else 0
-            else:
-                # Schätzung basierend auf Textlänge
-                text = response.text if hasattr(response, 'text') else ""
-                tokens = int(len(text.split()) * 1.5)
-            
-            # Stelle sicher, dass tokens mindestens 1 ist (eine API-Anfrage verbraucht immer Tokens)
-            if tokens <= 0:
-                tokens = 1  # Mindestwert für eine API-Anfrage
-            
+            if seconds_billed is None:
+                if hasattr(response, 'usage') and response.usage:
+                    tokens = int(getattr(response.usage, 'total_tokens', 0) or 0)
+                else:
+                    # Schätzung basierend auf Textlänge
+                    text = response.text if hasattr(response, 'text') else ""
+                    tokens = int(len(text.split()) * 1.5)
+                # Ohne Dauer-Abrechnung bleibt der bisherige Mindestwert.
+                if tokens <= 0:
+                    tokens = 1
+
             # TranscriptionResult erstellen
             transcription_text = response.text if hasattr(response, 'text') and response.text else "[Keine Sprache erkannt]"
 
@@ -328,9 +333,10 @@ class OpenAIProvider:
                 purpose="transcription",
                 tokens=tokens,
                 duration=duration,
-                processor="OpenAIProvider"
+                processor="OpenAIProvider",
+                cost=cost,
             )
-            
+
             return transcription_result, llm_request
             
         except Exception as e:
@@ -392,13 +398,18 @@ class OpenAIProvider:
             response: Any = self.client.audio.transcriptions.create(**api_params)
 
             duration = (time.time() - start_time) * 1000
+            # Wie in transcribe(): Sekunden-Abrechnung heisst 0 Tokens. Einen Preis
+            # gibt es nur fuer Modelle mit Listenpreis je Minute.
+            seconds_billed = billed_seconds(response)
+            cost = estimate_transcription_cost(model, seconds_billed)
             tokens = 0
-            usage = getattr(response, "usage", None)
-            if usage is not None:
-                tokens = int(getattr(usage, "total_tokens", 0) or 0)
-            if tokens <= 0:
-                text = getattr(response, "text", "") or ""
-                tokens = max(1, int(len(str(text).split()) * 1.5))
+            if seconds_billed is None:
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    tokens = int(getattr(usage, "total_tokens", 0) or 0)
+                if tokens <= 0:
+                    text = getattr(response, "text", "") or ""
+                    tokens = max(1, int(len(str(text).split()) * 1.5))
 
             llm_request = LLMRequest(
                 model=model,
@@ -406,6 +417,7 @@ class OpenAIProvider:
                 tokens=tokens,
                 duration=duration,
                 processor="OpenAIProvider",
+                cost=cost,
             )
             return response, llm_request, list(applied.dropped)
 
