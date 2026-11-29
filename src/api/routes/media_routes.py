@@ -90,6 +90,7 @@ from src.utils.logger import get_logger
 from src.utils.error_responses import public_error_message, redact_sensitive
 from src.processors.ytdlp_youtube_opts import classify_youtube_access_error, default_js_runtimes
 from src.utils.performance_tracker import mark_no_model
+from src.core.llm.usage_block import with_usage
 
 logger = get_logger(process_id="media-api")
 
@@ -482,7 +483,7 @@ class MediaResolveEndpoint(Resource):
             logger.error("Unerwarteter Fehler beim Aufloesen", error=e, url=url)
             return _error("INTERNAL_ERROR", public_error_message(e), 500)
         logger.info("Medium aufgeloest", url=url, extractor=data.get("extractor"), ext=data.get("ext"), protocol=data.get("protocol"), anmeldung=cookies is not None)
-        return {"status": "success", "data": data}
+        return with_usage({"status": "success", "data": data})
 
 
 @media_ns.route("/playlist")
@@ -517,7 +518,7 @@ class MediaPlaylistEndpoint(Resource):
             logger.error("Unerwarteter Fehler beim Aufloesen der Playlist", error=e, url=url)
             return _error("INTERNAL_ERROR", public_error_message(e), 500)
         logger.info("Playlist aufgeloest", url=url, extractor=data.get("extractor"), anzahl=data.get("anzahl"), anzahl_verfuegbar=data.get("anzahl_verfuegbar"), anmeldung=cookies is not None)
-        return {"status": "success", "data": data}
+        return with_usage({"status": "success", "data": data})
 
 
 @media_ns.route("/download")

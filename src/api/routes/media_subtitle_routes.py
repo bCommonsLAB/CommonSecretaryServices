@@ -51,6 +51,7 @@ from src.utils.error_responses import public_error_message, redact_sensitive
 from src.utils.logger import get_logger
 from src.utils.ssrf import GuardedYoutubeDL, SsrfBlocked, SSRF_BLOCKED, check_url
 from src.utils.performance_tracker import mark_no_model
+from src.core.llm.usage_block import with_usage
 
 logger = get_logger(process_id="media-api")
 
@@ -183,4 +184,4 @@ class MediaSubtitlesEndpoint(Resource):
             "Untertitel geladen", url=url, extractor=data.get("extractor"), sprache=data.get("sprache"), art=data.get("art"),
             format=data.get("format"), zeilen=data["abdeckung"]["zeilen"], anmeldung=cookies is not None,
         )
-        return {"status": "success", "data": data}
+        return with_usage({"status": "success", "data": data})

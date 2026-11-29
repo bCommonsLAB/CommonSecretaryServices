@@ -143,12 +143,17 @@ def build_usage(
 def usage_from_tracker(tracker: Any) -> Dict[str, Any]:
     """Block ``usage`` aus dem Stand eines PerformanceTrackers."""
     resources = cast(Dict[str, Any], tracker.measurements.get("resources") or {})
-    return build_usage(
+    usage = build_usage(
         resources.get("requests"),
         from_cache=getattr(tracker, "from_cache", None),
         no_model=bool(getattr(tracker, "no_model", False)),
         models_used=[str(m) for m in cast(List[Any], resources.get("models_used") or []) if m],
     )
+    # Kennung des Laufs: dieselbe wie ``process_id`` am Metrik-Eintrag. Der
+    # Aufrufer erkennt daran einen doppelt zugestellten Rueckruf und findet den
+    # Eintrag in GET /api/metrics wieder.
+    usage["process_id"] = str(getattr(tracker, "process_id", "") or "")
+    return usage
 
 
 def current_usage() -> Optional[Dict[str, Any]]:

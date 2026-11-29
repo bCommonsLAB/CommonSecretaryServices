@@ -14,6 +14,7 @@ Die drei können deshalb nicht auseinanderlaufen
 | synchrone Antworten (alle Routen mit dem Aufbau `status` / `request` / `process` / `data`) | `usage` auf oberster Ebene |
 | Abschluss-Rückruf (`phase: "completed"`) von PDF, Office, Office über PDF, Audio, Video, YouTube, Transformer, Booklet | `usage` auf oberster Ebene |
 | Fehler-Rückruf (`phase: "error"`) der Handler und des Workers | `usage` mit dem bis dahin angefallenen Verbrauch |
+| `POST /api/media/resolve`, `/playlist`, `/subtitles` | `usage` auf oberster Ebene (`cost_status: "free"`); `/download` liefert Binärdaten und trägt keinen Block |
 | `POST /api/transformer/chat` | wie bisher der flache Block eines einzelnen Aufrufs (`model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost`, `cost_currency`), aus derselben Zeile gebildet |
 
 Der Block ist zusätzlich; an den übrigen Feldern ändert sich nichts.
@@ -31,6 +32,7 @@ Fortschritts-Rückrufe tragen ihn nicht.
   "cost_status": "known",
   "cost_incomplete": false,
   "from_cache": false,
+  "process_id": "job-6f1c…",
   "requests": [
     { "purpose": "mistral_ocr", "model": "mistral-ocr-latest", "unit": "pages",
       "tokens": 0, "prompt_tokens": null, "completion_tokens": null, "pages": 12, "cost": 0.012 },
@@ -50,6 +52,7 @@ Fortschritts-Rückrufe tragen ihn nicht.
 | `cost_status` | `known`, `partial`, `unknown`, `cache`, `free` — dieselben Werte wie in `GET /api/metrics` |
 | `cost_incomplete` | `true` bei `partial`: `cost` ist eine **Untergrenze**, ein Teil der Aufrufe hat keinen Preis |
 | `from_cache` | `true`: das Ergebnis kam aus dem Speicher, kein Modell lief, `cost` ist `0` |
+| `process_id` | Kennung des Laufs, dieselbe wie `process_id` am Eintrag in `GET /api/metrics`; daran erkennt der Aufrufer einen doppelt zugestellten Rückruf |
 | `requests` | je Modell-Aufruf eine Zeile |
 
 Je Zeile: `purpose` (Zweck), `model`, `unit` (`tokens`, `pages` oder `seconds`),

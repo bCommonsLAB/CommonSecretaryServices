@@ -154,6 +154,8 @@ def test_response_and_callback_carry_the_block_only_while_measuring() -> None:
         tracker.add_llm_request_list([_req(cost=0.01)])
         assert BaseResponse().to_dict()["usage"]["cost"] == pytest.approx(0.01)
         assert with_usage({"phase": "error"})["usage"]["cost_status"] == "known"
+        # Kennung des Laufs: dieselbe wie process_id am Metrik-Eintrag.
+        assert current_usage()["process_id"] == "usage-test"  # type: ignore[index]
         mark_no_model()
         assert tracker.no_model is True
     finally:
