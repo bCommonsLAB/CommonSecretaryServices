@@ -32,6 +32,7 @@ Main job model for asynchronous processing.
 | `error` | `Optional[Dict[str, Any]]` | Error information |
 | `logs` | `List[LogEntry]` | Log entries |
 | `access_control` | `AccessControl` | Access control settings |
+| `correlation` | `Dict[str, str]` | Caller ids taken from the correlation headers of the start request (`library_id`, `job_id`, `source_item_id`, ...). The worker hands them to the metric of the job run. Ids only; see [Metrics](../api/endpoints/metrics.md) |
 
 ### Example
 

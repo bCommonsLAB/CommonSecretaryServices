@@ -320,6 +320,10 @@ class Job:
     batch_id: Optional[str] = None
     log_entries: List[Dict[str, Any]] = field(default_factory=list)
     archived: bool = False
+    # Kennungen des Aufrufers aus der Start-Anfrage (library_id, job_id des
+    # Aufrufers, source_item_id, ...). Der Worker gibt sie an die Metrik des
+    # Job-Laufs. Nur Kennungen, nie Inhalte (siehe utils/correlation.py).
+    correlation: Dict[str, str] = field(default_factory=dict)
     
     def __post_init__(self) -> None:
         """Validiert den Job nach der Initialisierung."""
@@ -394,6 +398,9 @@ class Job:
         
         if self.batch_id:
             job_dict["batch_id"] = self.batch_id
+
+        if self.correlation:
+            job_dict["correlation"] = dict(self.correlation)
         
         return job_dict
     
@@ -464,6 +471,9 @@ class Job:
         # Minimale Log-Einträge übernehmen
         log_entries = data.get("log_entries", [])
         
+        # Lazy-Import: src.utils importiert seinerseits src.core.models (Zyklus).
+        from src.utils.correlation import sanitize_correlation
+
         # Debug: Was wird aus der DB gelesen?
         raw_status = data.get("status", "pending")
         # Debug-Log reduziert: nur jede ~2s erlaubt; hier vollständig entfernt, Polling steuert Frequenz
@@ -484,7 +494,9 @@ class Job:
             batch_id=data.get("batch_id"),
             job_name=data.get("job_name"),
             archived=data.get("archived", False),
-            job_type=data.get("job_type", "")
+            job_type=data.get("job_type", ""),
+            # Gefiltert: ein Job kann auch per JSON angelegt werden (POST /api/jobs).
+            correlation=sanitize_correlation(data.get("correlation")),
         )
 
 

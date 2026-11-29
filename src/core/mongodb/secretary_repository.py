@@ -49,6 +49,7 @@ from pymongo.database import Database
 from pymongo.results import UpdateResult
 
 from src.core.models.job_models import Job, Batch, JobStatus, LogEntry, JobProgress, JobError, JobResults
+from src.utils.correlation import correlation_from_current_request
 from .connection import get_mongodb_database
 
 
@@ -85,6 +86,12 @@ class SecretaryJobRepository:
             job = job_data
             if user_id and not job.user_id:
                 job.user_id = user_id
+        # Kennungen der Start-Anfrage am Job ablegen: Die Antwort ist 202, ihre
+        # Metrik wird verworfen, und der Worker laeuft spaeter ohne Request —
+        # ohne diesen Schritt truege die Metrik des Job-Laufs keine Library.
+        # Eine am Job bereits gesetzte Korrelation hat Vorrang.
+        if not job.correlation:
+            job.correlation = correlation_from_current_request()
         self.jobs.insert_one(job.to_dict())
         logger.info(f"Job erstellt: {job.job_id}")
         return job.job_id

@@ -155,6 +155,9 @@ class SecretaryWorkerManager:
         if metric_tracker is not None:
             metric_tracker.set_processor_name(job.job_type or "unknown")
             metric_tracker.set_endpoint_info(f"/jobs/{job.job_type}", "worker", "secretary-worker")
+            # Kennungen der Start-Anfrage (am Job abgelegt) an die Metrik geben.
+            if job.correlation:
+                metric_tracker.set_correlation(job.correlation)
         try:
             from src.utils.metrics_trace import log_metrics_event, current_thread_name
             log_metrics_event(

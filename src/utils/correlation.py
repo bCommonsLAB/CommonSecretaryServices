@@ -12,7 +12,7 @@ ueber diesen Weg kein Freitext in die Metrik gelangt.
 """
 
 import re
-from typing import Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 # Header-Name -> Feldname am Metrik-Eintrag (request_metrics.correlation.<feld>).
 CORRELATION_HEADER_FIELDS: Dict[str, str] = {
@@ -68,3 +68,43 @@ def rejected_correlation_headers(headers: Mapping[str, str]) -> list[str]:
         if not is_valid_correlation_id(raw.strip()):
             rejected.append(header)
     return rejected
+
+
+def sanitize_correlation(raw: Any) -> Dict[str, str]:
+    """
+    Behaelt von gespeicherten Kennungen nur bekannte Felder mit gueltigem Wert.
+
+    Fuer Kennungen, die nicht frisch aus Headern kommen, sondern z. B. an einem
+    Job abgelegt wurden: Auch dort darf kein Freitext in die Metrik gelangen.
+
+    Args:
+        raw: Beliebiger Wert, erwartet wird Feldname -> Kennung.
+
+    Returns:
+        Feldname -> Kennung; leeres Dict, wenn nichts Gueltiges enthalten ist.
+    """
+    if not isinstance(raw, Mapping):
+        return {}
+    known_fields = set(CORRELATION_HEADER_FIELDS.values())
+    result: Dict[str, str] = {}
+    for field_name, value in raw.items():
+        if field_name not in known_fields or not isinstance(value, str):
+            continue
+        cleaned = value.strip()
+        if cleaned and is_valid_correlation_id(cleaned):
+            result[str(field_name)] = cleaned
+    return result
+
+
+def correlation_from_current_request() -> Dict[str, str]:
+    """
+    Kennungen der laufenden HTTP-Anfrage; leeres Dict ausserhalb einer Anfrage.
+
+    Wird beim Anlegen eines Jobs benutzt: Der Worker laeuft spaeter ohne
+    Request und braucht die Kennungen der Start-Anfrage vom Job.
+    """
+    from flask import has_request_context, request
+
+    if not has_request_context():
+        return {}
+    return correlation_from_headers(request.headers)
