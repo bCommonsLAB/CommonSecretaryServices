@@ -316,6 +316,11 @@ class RequestMetricsRepository:
             self._ensure_ttl_index()
             self.metrics.create_index([("processor", ASCENDING)])
             self.metrics.create_index([("status", ASCENDING)])
+            # Lese-Route GET /api/metrics: Verbrauch je Library bzw. je Job des Aufrufers.
+            self.metrics.create_index(
+                [("correlation.library_id", ASCENDING), ("created_at", DESCENDING)]
+            )
+            self.metrics.create_index([("correlation.job_id", ASCENDING)], sparse=True)
         except Exception as e:
             logger.error(f"Fehler beim Erstellen der Metrik-Indizes: {str(e)}")
 
@@ -381,3 +386,31 @@ class RequestMetricsRepository:
         stats = compute_stats(self.get_documents(hours=hours))
         stats["recent_requests"] = self.get_recent(limit=recent_limit)
         return stats
+
+    def find_usage(
+        self,
+        query: Dict[str, Any],
+        projection: Dict[str, int],
+        skip: int = 0,
+        limit: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """
+        Laedt Metrik-Dokumente fuer die Lese-Route (neueste zuerst).
+
+        Anders als die Dashboard-Methoden wirft diese bei einem DB-Fehler: Die
+        Route muss „nicht lesbar" von „kein Verbrauch" unterscheiden koennen.
+
+        Args:
+            query: Mongo-Filter (siehe metrics_usage.build_usage_query).
+            projection: Zu ladende Felder.
+            skip: Uebersprungene Dokumente (Blaettern).
+            limit: Hoechstzahl; 0 heisst alle.
+        """
+        cursor = self.metrics.find(query, projection).sort(
+            [("created_at", DESCENDING), ("process_id", ASCENDING)]
+        )
+        if skip:
+            cursor = cursor.skip(skip)
+        if limit:
+            cursor = cursor.limit(limit)
+        return list(cursor)

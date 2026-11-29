@@ -79,6 +79,18 @@ All four accept an optional `cookies` field (Netscape cookies.txt content) for a
 
 **See**: [Media Endpoints](endpoints/media.md) for detailed documentation.
 
+### Metrics (usage: tokens and cost)
+
+**Namespace**: `/api/metrics`
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/metrics` | Usage from `request_metrics` by caller ids (`library_id`, `job_id`), time range and processor: sums per processor and model (requests, tokens, cost, cost status), optionally the single entries with paging. Ids and numbers only; an unknown price is `null`, never `0` |
+
+Callers attach ids to any `POST /api/...` via correlation headers (`X-Library-Id`, `X-Job-Id`, `X-Source-Item-Id`, ...). For jobs with a callback the ids of the start request are stored on the job and handed to the metric of the job run.
+
+**See**: [Metrics Endpoints](endpoints/metrics.md) for detailed documentation.
+
 ### PDF Processing
 
 **Namespace**: `/api/pdf`

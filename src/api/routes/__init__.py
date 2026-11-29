@@ -149,6 +149,7 @@ from .booklet_routes import booklet_ns
 from .transcript_routes import transcript_ns
 from .media_routes import media_ns
 from . import media_subtitle_routes  # noqa: F401  haengt POST /media/subtitles an media_ns
+from .metrics_routes import metrics_ns
 
 # Registriere alle Namespaces bei der API
 api.add_namespace(audio_ns, path='/audio')  # type: ignore
@@ -171,6 +172,7 @@ api.add_namespace(health_ns, path='/health')  # type: ignore
 api.add_namespace(realtime_ns, path='/realtime')  # type: ignore
 api.add_namespace(transcript_ns, path='/transcript')  # type: ignore
 api.add_namespace(media_ns, path='/media')  # type: ignore
+api.add_namespace(metrics_ns, path='/metrics')  # type: ignore
 
 # Root-Namespace für die API-Root-Seite
 root_ns: Namespace = api.namespace('', description='Root Namespace')  # type: ignore
