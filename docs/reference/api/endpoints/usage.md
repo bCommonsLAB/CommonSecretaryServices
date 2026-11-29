@@ -15,7 +15,7 @@ Die drei können deshalb nicht auseinanderlaufen
 | Abschluss-Rückruf (`phase: "completed"`) von PDF, Office, Office über PDF, Audio, Video, YouTube, Transformer, Booklet | `usage` auf oberster Ebene |
 | Fehler-Rückruf (`phase: "error"`) der Handler und des Workers | `usage` mit dem bis dahin angefallenen Verbrauch |
 | `POST /api/media/resolve`, `/playlist`, `/subtitles` | `usage` auf oberster Ebene (`cost_status: "free"`); `/download` liefert Binärdaten und trägt keinen Block |
-| `POST /api/transformer/chat` | wie bisher der flache Block eines einzelnen Aufrufs (`model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost`, `cost_currency`), aus derselben Zeile gebildet |
+| `POST /api/transformer/chat` | wie bisher die flachen Felder des einen Aufrufs (`model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost`, `cost_currency`), dazu `cost_status`, `cost_incomplete`, `from_cache`, `process_id` und `requests` des gemeinsamen Blocks |
 
 Der Block ist zusätzlich; an den übrigen Feldern ändert sich nichts.
 Fortschritts-Rückrufe tragen ihn nicht.

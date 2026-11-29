@@ -939,8 +939,10 @@ def _chat_usage(llm_request: Any, requested_model: str) -> Dict[str, Any]:
     from src.core.llm.usage_block import usage_rows
     from src.utils.performance_tracker import request_row
 
+    from src.core.llm.usage_block import current_usage
+
     row = usage_rows([request_row(llm_request)])[0]
-    return {
+    usage: Dict[str, Any] = {
         'model': row['model'] or requested_model,
         'prompt_tokens': row['prompt_tokens'],
         'completion_tokens': row['completion_tokens'],
@@ -948,6 +950,14 @@ def _chat_usage(llm_request: Any, requested_model: str) -> Dict[str, Any]:
         'cost': row['cost'],
         'cost_currency': 'USD',
     }
+    # Dazu die Felder des gemeinsamen Blocks (Kostenstatus, Kennung des Laufs,
+    # Aufruf-Zeilen), damit ein Aufrufer Chat-Antworten wie alle anderen liest.
+    # Die flachen Felder oben bleiben die des einen Chat-Aufrufs.
+    block = current_usage()
+    if block is not None:
+        for key in ('cost_status', 'cost_incomplete', 'from_cache', 'process_id', 'requests'):
+            usage[key] = block[key]
+    return usage
 
 
 # Chat-Completion-Endpunkt
