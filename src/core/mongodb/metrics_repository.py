@@ -28,8 +28,11 @@ from .connection import get_mongodb_database
 
 logger = logging.getLogger(__name__)
 
-# Aufbewahrungsdauer der Metriken (TTL-Index). 30 Tage analog zu den Caches.
-METRICS_TTL_SECONDS: int = 30 * 24 * 60 * 60
+# Aufbewahrungsdauer der Metriken (TTL-Index): ein Jahr (Owner 29.11.2026).
+# Die Metriken sind die einzige Quelle fuer den Verbrauch vergangener Laeufe;
+# KnowledgeScout rechnet daraus die Kosten der Erschliessung hoch. Mit 30 Tagen
+# (frueher, analog zu den Caches) ging diese Stichprobe verloren.
+METRICS_TTL_SECONDS: int = 365 * 24 * 60 * 60
 
 # Kostenstatus einer Anfrage. Ein Betrag von 0.0 heisst in den Metriken oft nur
 # „der Provider hat keinen Preis geliefert" (OpenAI, Voyage) — das Dashboard
@@ -280,6 +283,20 @@ def compute_stats(docs: List[Dict[str, Any]]) -> Dict[str, Any]:
     return stats
 
 
+def existing_ttl_seconds(index_information: Dict[str, Any]) -> Optional[int]:
+    """
+    Liest aus `Collection.index_information()` die Dauer des TTL-Index auf
+    created_at. None, wenn es keinen Index auf created_at mit TTL gibt.
+    """
+    for info in index_information.values():
+        if list(info.get("key", [])) != [("created_at", ASCENDING)]:
+            continue
+        seconds = info.get("expireAfterSeconds")
+        if isinstance(seconds, (int, float)):
+            return int(seconds)
+    return None
+
+
 class RequestMetricsRepository:
     """
     Repository für die Persistenz von Request-Performance-Metriken in MongoDB.
@@ -296,13 +313,37 @@ class RequestMetricsRepository:
         """Erstellt Indizes inkl. TTL für automatische Aufbewahrungsbegrenzung."""
         try:
             # TTL: alte Metriken automatisch nach METRICS_TTL_SECONDS entfernen.
-            self.metrics.create_index(
-                [("created_at", ASCENDING)], expireAfterSeconds=METRICS_TTL_SECONDS
-            )
+            self._ensure_ttl_index()
             self.metrics.create_index([("processor", ASCENDING)])
             self.metrics.create_index([("status", ASCENDING)])
         except Exception as e:
             logger.error(f"Fehler beim Erstellen der Metrik-Indizes: {str(e)}")
+
+    def _ensure_ttl_index(self) -> None:
+        """
+        Legt den TTL-Index auf created_at an oder stellt seine Dauer um.
+
+        create_index allein reicht nicht: Besteht der Index schon mit einer
+        anderen Dauer, lehnt MongoDB ihn ab (IndexOptionsConflict) und die alte
+        Dauer bliebe still in Kraft. Deshalb wird ein bestehender Index per
+        collMod auf METRICS_TTL_SECONDS gesetzt.
+        """
+        current = existing_ttl_seconds(self.metrics.index_information())
+        if current is None:
+            self.metrics.create_index(
+                [("created_at", ASCENDING)], expireAfterSeconds=METRICS_TTL_SECONDS
+            )
+            return
+        if current == METRICS_TTL_SECONDS:
+            return
+        self.db.command(
+            "collMod",
+            self.metrics.name,
+            index={"keyPattern": {"created_at": 1}, "expireAfterSeconds": METRICS_TTL_SECONDS},
+        )
+        logger.info(
+            f"TTL der Request-Metriken umgestellt: {current} -> {METRICS_TTL_SECONDS} Sekunden"
+        )
 
     def record(self, doc: Dict[str, Any]) -> None:
         """
