@@ -445,7 +445,11 @@ def finalize_performance_tracking(exception: Optional[BaseException] = None) -> 
                 ip=request.remote_addr or '',
                 user_agent=request.headers.get('User-Agent', ''),
             )
-        if exception is not None and not tracker.measurements.get('error'):
+        # Die Ausnahme ist genauer als der Vermerk „HTTP 5xx" aus after_request
+        # (der bei einer unbehandelten Ausnahme vorher laeuft) und ersetzt ihn.
+        existing_error: Any = tracker.measurements.get('error')
+        only_http_note = isinstance(existing_error, dict) and existing_error.get('type') == 'HttpError'
+        if exception is not None and (not existing_error or only_http_note):
             tracker.set_error(str(exception), type(exception).__name__)
         from src.utils.metrics_trace import (
             log_metrics_event,

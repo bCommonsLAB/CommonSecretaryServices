@@ -63,9 +63,11 @@ async def handle_video_job(job: Job, repo: Any, resource_calculator: ResourceCal
     use_cache: bool = bool(getattr(params, "use_cache", True))
     # translate=false: Transkript bleibt in der Originalsprache (wie beim Audio-Job).
     # Die Route legt einen bool ab; fehlt er (aeltere Jobs), gilt True.
+    # ``translate`` ist kein eigenes Feld der JobParameters und liegt deshalb in ``extra``.
     translate_any: Any = getattr(params, "translate", None)
     if translate_any is None:
-        translate_any = extra.get("translate", True)
+        extra_any: Any = getattr(params, "extra", {}) or {}
+        translate_any = extra_any.get("translate", True) if isinstance(extra_any, dict) else True
     if not isinstance(translate_any, bool):
         raise ValueError(f"Job-Parameter 'translate' muss bool sein, nicht {translate_any!r}")
     translate: bool = translate_any

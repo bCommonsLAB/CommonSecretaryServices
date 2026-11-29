@@ -262,3 +262,18 @@ def test_translate_flag_is_read_strictly() -> None:
     assert read_translate_flag("false") is False and read_translate_flag("TRUE") is True
     with pytest.raises(ProcessingError):
         read_translate_flag("vielleicht")
+
+
+def test_video_job_reads_translate_from_extra_parameters() -> None:
+    """Der Video-Job las ``translate`` aus einer nicht gesetzten Variable (Befund der Durchsicht)."""
+    import inspect
+
+    from src.core.models.job_models import JobParameters
+    from src.core.processing.handlers import video_handler
+
+    params = JobParameters.from_dict({"url": "https://example.org/v.mp4", "translate": False})
+    assert getattr(params, "translate", None) is None
+    assert (getattr(params, "extra", {}) or {}).get("translate") is False
+    # Der Handler darf ``extra`` nicht nur im Zweig „weder filename noch url" kennen.
+    source = inspect.getsource(video_handler.handle_video_job)
+    assert 'extra_any.get("translate", True)' in source

@@ -539,6 +539,13 @@ class Text2ImageProcessor(CacheableProcessor[Text2ImageProcessingResult]):
             # Aktualisiere ProcessInfo mit LLM-Tracking
             duration = (time.time() - start_time) * 1000
             
+            # Auch an den Tracker: Metrik und Block ``usage`` lesen nur von dort.
+            # (Hier wird llm_info direkt gesetzt, nicht ueber add_llm_requests.)
+            from src.utils.performance_tracker import get_performance_tracker
+            usage_tracker = get_performance_tracker()
+            if usage_tracker is not None:
+                usage_tracker.add_llm_request_list(list(llm_requests))
+
             if self.process_info:
                 # Aktualisiere LLM-Info
                 if self.process_info.llm_info:
