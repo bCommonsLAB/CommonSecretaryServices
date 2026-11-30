@@ -1,5 +1,7 @@
 # Hand-off an KnowledgeScout: Transkription ohne Übersetzung (`translate=false`)
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 11.10.2026. Secretary-Branch `claude/transkript-ohne-uebersetzung`, PR
 [bCommonsLAB/CommonSecretaryServices#33](https://github.com/bCommonsLAB/CommonSecretaryServices/pull/33).
 Grundlage: Auftrag F im Nachtrag von `docs/handover-secretary-verlaesslichkeit-2.md`.

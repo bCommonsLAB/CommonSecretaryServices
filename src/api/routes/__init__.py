@@ -126,8 +126,6 @@ def _handle_ssrf_blocked(error: SsrfBlocked):
 
 # Importiere Namespaces aus den Modulen
 from .audio_routes import audio_ns
-# Haengt POST /audio/process-diarized an denselben Namespace (Import genuegt)
-from . import audio_diarized_routes  # noqa: F401
 from .video_routes import video_ns
 from .session_routes import session_ns
 from .common_routes import common_ns, SamplesEndpoint, SampleFileEndpoint

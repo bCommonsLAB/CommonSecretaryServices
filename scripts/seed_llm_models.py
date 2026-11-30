@@ -36,7 +36,6 @@ PROVIDER = "openai"
 # Use-Case-Namen wie in src/core/llm/use_cases.py
 USE_CASE_FILE = "transcription"
 USE_CASE_LIVE = "live_transcription"
-USE_CASE_DIARIZED = "diarized_transcription"
 
 
 class ModelDefinition(NamedTuple):
@@ -51,7 +50,7 @@ class ModelDefinition(NamedTuple):
 # Stand der Anbieter-Dokumentation (September 2026).
 #
 # Wichtig bei der Zuordnung:
-# - 'gpt-4o-transcribe-diarize' liefert Sprecher-Labels, aber NUR bei der
+# - 'gpt-4o-transcribe-diarize' gibt es beim Anbieter NUR fuer die
 #   Datei-Transkription. Es gehoert deshalb nicht zu 'live_transcription'.
 # - 'gpt-live-transcribe' ist das empfohlene Modell fuer Live-Sessions,
 #   'gpt-transcribe' das empfohlene fuer Dateien.
@@ -83,10 +82,11 @@ MODELS: List[ModelDefinition] = [
     ),
     ModelDefinition(
         name="gpt-4o-transcribe-diarize",
-        # Einziges Modell fuer den Sprecher-Weg (/audio/process-diarized). Bleibt
-        # zusaetzlich beim Datei-Use-Case, falls jemand es dort bewusst waehlt.
-        use_cases=[USE_CASE_FILE, USE_CASE_DIARIZED],
-        description="Sprecher-Labels (nur Datei-Transkription, kein Freitext-Kontext)",
+        # Der Sprecher-Weg (/audio/process-diarized) ist seit 30.11.2026 entfernt. Das
+        # Modell bleibt im Katalog, falls jemand es bewusst fuer die normale
+        # Datei-Transkription waehlt; Sprecher-Labels liefert der Dienst damit nicht.
+        use_cases=[USE_CASE_FILE],
+        description="Nur Datei-Transkription, kein Freitext-Kontext, keine Verlaesslichkeitswerte",
         metadata={"diarisierung": True, "prompt": False},
     ),
     ModelDefinition(
@@ -205,8 +205,7 @@ def main() -> int:
         print(
             "\nNaechster Schritt: In der LLM-Konfigurationsmaske je Use-Case ein Modell waehlen —\n"
             "  Transcription (Audio/Video)        -> gpt-transcribe\n"
-            "  Live-Transcription (Realtime)      -> gpt-live-transcribe\n"
-            "  Diarized Transcription (Sprecher)  -> gpt-4o-transcribe-diarize"
+            "  Live-Transcription (Realtime)      -> gpt-live-transcribe"
         )
     return 0
 

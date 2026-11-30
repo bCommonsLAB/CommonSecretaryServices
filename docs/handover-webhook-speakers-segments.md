@@ -1,5 +1,7 @@
 # Hand-off: Audio-Webhook um `speakers`, `segments`, `dropped_context` ergänzen
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 07.10.2026. Vorgeschichte: P1 (`POST /audio/process-diarized`) und P2
 (`POST /transcript/korrekturvorschlag`) sind mit PR #28 auf `main`. Der Branch
 `claude/webhook-speakers-segments` ist angelegt und steht noch auf `main`.

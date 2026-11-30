@@ -3,12 +3,15 @@
 
 @description
 Webhook (`audio_handler`) und SSE (`sse.py`) sollen denselben flachen data-Block
-schicken. Der Sprecher-Weg legt speakers, segments und dropped_context schon in
-structured_data["data"]. Diese Funktion kopiert sie, wenn sie da sind.
+schicken. Der AudioProcessor legt segments, language und translated_chunks flach
+in structured_data["data"]. Diese Funktion kopiert sie, wenn sie da sind.
 
 Fehlt der Block, bleibt nur der Text. Leere Listen werden nicht erfunden:
-ein normaler Transkript-Job hat keine Sprecherfelder, und das ist etwas anderes
-als eine leere Sprecherliste.
+ein fehlendes Feld ist etwas anderes als eine leere Liste.
+
+Die Felder des frueheren Sprecher-Wegs (speakers, dropped_context, detected_language,
+duration, llm_model, chunk_count, from_cache) sind mit der Route am 30.11.2026
+entfallen; der normale Weg hat sie nie gesetzt.
 
 @module api.audio_completed_data
 """
@@ -20,24 +23,17 @@ from typing import Any, Callable, Dict, Optional, Union
 from src.core.models.job_models import Job
 
 # Genau dieser Satz steht im Job-Log, wenn der Block fehlt.
-MISSING_SPEAKER_DATA_LOG = "Webhook ohne Sprecherdaten: structured_data fehlt"
+MISSING_RESULT_DATA_LOG = "Webhook ohne Ergebnisdaten: structured_data fehlt"
 
 # Schluessel, die nur mitwandern, wenn der Processor sie gesetzt hat.
 # ``segments`` tragen je Abschnitt die Verlaesslichkeitswerte (avg_logprob,
 # compression_ratio, no_speech_prob, quality_source) unveraendert; ``language`` ist
 # die vom Modell erkannte Sprache (None, wenn das Modell keine meldete).
 _OPTIONAL_KEYS = (
-    "speakers",
     "segments",
     "language",
     # Stuecke, deren Text in transcription.text nachtraeglich uebersetzt wurde.
     "translated_chunks",
-    "dropped_context",
-    "detected_language",
-    "duration",
-    "llm_model",
-    "chunk_count",
-    "from_cache",
 )
 
 
@@ -64,7 +60,7 @@ def build_audio_completed_data(
     if data is None:
         # Kein stiller Default: der Aufrufer protokolliert, wir erfinden keine Felder.
         if on_missing is not None:
-            on_missing(MISSING_SPEAKER_DATA_LOG)
+            on_missing(MISSING_RESULT_DATA_LOG)
         return {"transcription": {"text": text_fallback}}
 
     text = _text_of(data)
@@ -115,7 +111,7 @@ def _data_block(structured: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]
     if "data" in structured:
         raw: Any = structured.get("data")
         return raw if isinstance(raw, dict) else None
-    if any(key in structured for key in ("transcription", "output_text", "speakers")):
+    if any(key in structured for key in ("transcription", "output_text")):
         return structured
     return None
 

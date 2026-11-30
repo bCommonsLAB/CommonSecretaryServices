@@ -74,8 +74,9 @@ dazu `pages` oder `seconds`, wenn der Aufruf so abgerechnet wird, und
 ## Offen
 
 - **Preis der Transkription mit Token-Abrechnung** (`gpt-4o-transcribe`,
-  `gpt-4o-mini-transcribe`, `gpt-4o-transcribe-diarize`, also auch die
-  Sprechererkennung): Die Aufteilung der Tokens (Text-Eingabe, Audio-Eingabe,
+  `gpt-4o-mini-transcribe`, `gpt-4o-transcribe-diarize`; die Route der
+  Sprechererkennung ist seit 30.11.2026 entfernt, das Modell bleibt für
+  `/audio/process` wählbar): Die Aufteilung der Tokens (Text-Eingabe, Audio-Eingabe,
   Ausgabe) wird gelesen und als `prompt_tokens` / `completion_tokens` gemeldet.
   Die Preistabelle `TRANSCRIPTION_USD_PER_MILLION_TOKENS`
   (`src/core/llm/transcription_cost.py`) ist leer, weil die Preisseite des

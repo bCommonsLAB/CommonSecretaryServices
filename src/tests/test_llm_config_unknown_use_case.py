@@ -1,0 +1,54 @@
+"""Tests: gespeicherte Use-Cases, die es im Code nicht mehr gibt, werden beim Laden ignoriert.
+
+Hintergrund: Der Use-Case ``diarized_transcription`` wurde am 30.11.2026 mit der Route
+``/audio/process-diarized`` entfernt. In MongoDB (``llm_use_case_config``) kann der
+Eintrag weiter stehen. Er darf den Dienst nicht zum Absturz bringen und nicht als
+Use-Case erscheinen; die uebrigen Eintraege laden normal, und es gibt eine Warnung.
+"""
+# pyright: reportPrivateUsage=false
+
+import unittest
+from typing import Any, Dict, Optional
+from unittest.mock import patch
+
+from src.core.llm.config_manager import LLMConfigManager
+
+
+class _FakeUseCaseRepo:
+    def get_all_use_case_configs(self) -> Dict[str, str]:
+        return {
+            "transcription": "openai/whisper-1",
+            "diarized_transcription": "openai/gpt-4o-transcribe-diarize",
+        }
+
+
+def _fake_models(_self: LLMConfigManager) -> Dict[str, Any]:
+    return {"openai/whisper-1": object(), "openai/gpt-4o-transcribe-diarize": object()}
+
+
+class TestUnknownStoredUseCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._alte_instanz: Optional[LLMConfigManager] = LLMConfigManager._instance
+        LLMConfigManager._instance = None
+
+    def tearDown(self) -> None:
+        LLMConfigManager._instance = self._alte_instanz
+
+    def test_removed_use_case_from_mongodb_is_ignored_with_warning(self) -> None:
+        with patch.object(LLMConfigManager, "_get_use_case_config_repository", lambda _self: _FakeUseCaseRepo()), \
+                patch.object(LLMConfigManager, "_load_models_from_mongodb", _fake_models), \
+                self.assertLogs("src.core.llm.config_manager", level="WARNING") as captured:
+            manager = LLMConfigManager()
+
+        use_cases = manager.get_all_use_cases()
+        self.assertIn("transcription", use_cases)
+        self.assertEqual(use_cases["transcription"].model, "whisper-1")
+        self.assertNotIn("diarized_transcription", use_cases)
+        self.assertTrue(any("diarized_transcription" in line and "ignoriert" in line for line in captured.output))
+
+    def test_known_use_case_passes_the_check(self) -> None:
+        self.assertTrue(LLMConfigManager._is_known_use_case("transcription", "Test"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -131,7 +131,7 @@ def _build_completed_data_pdf(job: Job) -> Dict[str, Any]:
 def _build_completed_data_audio(job: Job) -> Dict[str, Any]:
     """Baut den data-Block fuer Audio-Jobs im selben Format wie der Abschluss-Webhook.
 
-    Sprecherfelder kommen aus structured_data, wenn der Processor sie geliefert hat.
+    segments und language kommen aus structured_data, wenn der Processor sie geliefert hat.
     Fehlt der Block, bleibt der Text. Die Warnung geht ins Anwendungslog: ein
     SSE-Lesen soll den Job-Log nicht bei jedem Poll wiederholen. Den Job-Eintrag
     schreibt der Handler, wenn er den Webhook baut.

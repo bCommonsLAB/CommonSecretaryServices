@@ -44,17 +44,18 @@ class TestCatalogue(unittest.TestCase):
     """Die Zuordnung der Modelle zu den Use-Cases."""
 
     def test_diarize_model_is_file_only(self) -> None:
-        # Sprecher-Labels gibt es laut Anbieter nur bei der Datei-Transkription.
+        # Das Modell gibt es laut Anbieter nur fuer die Datei-Transkription.
         diarize = next(m for m in seed_module.MODELS if m.name == "gpt-4o-transcribe-diarize")
 
         self.assertIn(seed_module.USE_CASE_FILE, diarize.use_cases)
         self.assertNotIn(seed_module.USE_CASE_LIVE, diarize.use_cases)
 
-    def test_diarize_model_is_the_only_one_for_the_diarized_use_case(self) -> None:
-        # Der Sprecher-Weg (/audio/process-diarized) hat einen eigenen Use-Case.
-        with_diarized = [m.name for m in seed_module.MODELS if seed_module.USE_CASE_DIARIZED in m.use_cases]
+    def test_no_model_carries_the_removed_diarized_use_case(self) -> None:
+        # Der Sprecher-Weg (/audio/process-diarized) ist seit 30.11.2026 entfernt.
+        with_diarized = [m.name for m in seed_module.MODELS if "diarized_transcription" in m.use_cases]
 
-        self.assertEqual(with_diarized, ["gpt-4o-transcribe-diarize"])
+        self.assertEqual(with_diarized, [])
+        self.assertFalse(hasattr(seed_module, "USE_CASE_DIARIZED"))
 
     def test_recommended_models_are_present(self) -> None:
         by_name = {m.name: m for m in seed_module.MODELS}

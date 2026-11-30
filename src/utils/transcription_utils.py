@@ -1345,6 +1345,38 @@ class WhisperTranscriber:
                         temperature=self.temperature
                     )
 
+                # Leere Antwort im JSON-Antwortmodus: genau einmal ohne den Modus
+                # wiederholen. Befund 29./30.11.2026: dasselbe Dokument lieferte mit
+                # demselben Modell mal ein Ergebnis, mal nach ueber 25.000
+                # Ausgabe-Tokens einen leeren Text. Der erste Aufruf hat gekostet
+                # und wird als gescheitert verbucht; das steht im Log und in
+                # json_mode=false der Antwort.
+                if json_mode_used and llm_request and not (raw_content or "").strip():
+                    self.create_llm_request(
+                        purpose="template_transform",
+                        tokens=llm_request.tokens,
+                        duration=llm_request.duration,
+                        model=llm_request.model,
+                        cost=llm_request.cost,
+                        source=llm_request,
+                        logger=logger,
+                        processor=processor,
+                        failed=True,
+                    )
+                    if logger:
+                        logger.warning(
+                            "Leere Antwort im JSON-Antwortmodus, wiederhole ohne response_format",
+                            model=chat_model,
+                            provider=provider_name_for_mode,
+                            completion_tokens=llm_request.completion_tokens,
+                        )
+                    json_mode_used = False
+                    raw_content, llm_request = chat_provider.chat_completion(
+                        messages=chat_messages,
+                        model=chat_model,
+                        temperature=self.temperature
+                    )
+
                 if llm_request:
                     duration = llm_request.duration
                 response = None  # Für Kompatibilität mit bestehendem Code
@@ -1385,7 +1417,14 @@ class WhisperTranscriber:
                         processor=processor,
                         failed=True,
                     )
-                raise ValueError("Leere Antwort vom LLM erhalten")
+                # Modell und Ausgabe-Tokens nennen: „leer nach 0 Tokens" und „leer
+                # nach 25.000 Tokens" sind verschiedene Befunde.
+                completion_any = getattr(llm_request, "completion_tokens", None) if llm_request else None
+                raise ValueError(
+                    "Leere Antwort vom LLM erhalten "
+                    f"(Modell {chat_model}, Ausgabe-Tokens: {completion_any if completion_any is not None else 'nicht gemeldet'}, "
+                    f"JSON-Antwortmodus zuletzt: {'an' if json_mode_used else 'aus'})"
+                )
 
             # JSON parsen: direkt, bereinigt, sonst Reparaturstufe 2 (json_repair).
             # Scheitert auch die, ist das ein Fehler der Transformation — keine

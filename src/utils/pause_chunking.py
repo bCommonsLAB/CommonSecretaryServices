@@ -1,11 +1,13 @@
 """
-@fileoverview Stueckplanung an Sprechpausen - schneidet lange Aufnahmen fuer die Sprecher-Erkennung
+@fileoverview Stueckplanung an Sprechpausen - schneidet lange Aufnahmen fuer die Transkription
 
 @description
-Der Sprecher-Weg (/audio/process-diarized) darf je Anfrage hoechstens 25 MB und 1500 s
-schicken (Anbieter-Grenze, Stand 06.10.2026). Wir schneiden deshalb Stuecke bis
-20 Minuten — und zwar an Sprechpausen statt hart nach Zeit, damit kein Satz und kein
-Sprecherwechsel mitten im Wort zerteilt wird.
+Die Transkription (/audio/process, AudioProcessor.get_audio_segments) schneidet lange
+Aufnahmen in Stuecke — und zwar an Sprechpausen statt hart nach Zeit, damit kein Satz
+mitten im Wort zerteilt wird. Der Aufrufer gibt die Hoechstdauer je Stueck vor
+(AudioProcessor: segment_duration aus der Konfiguration); ohne Angabe gelten die
+Defaults unten. Je Anfrage nimmt der Anbieter hoechstens 25 MB und 1500 s
+(Stand 06.10.2026), darueber plant diese Funktion nicht.
 
 Die Planung ist bewusst REIN: Sie bekommt die Gesamtdauer und eine Funktion, die
 Stillen in einem Zeitfenster liefert, und gibt Stueckgrenzen zurueck. Die eigentliche
@@ -23,8 +25,8 @@ testbar ist.
 from dataclasses import dataclass
 from typing import Any, Callable, List, Sequence, Tuple
 
-# 20 Minuten je Stueck: deutlich unter der Anbieter-Grenze, aber lang genug, damit
-# die Sprecher-Labels moeglichst selten neu vergeben werden.
+# Default 20 Minuten je Stueck: deutlich unter der Anbieter-Grenze. Der normale
+# Weg (AudioProcessor) uebergibt eine eigene, kuerzere Hoechstdauer.
 MAX_CHUNK_MS = 20 * 60 * 1000
 # Anbieter-Grenze je Anfrage (OpenAI, 06.10.2026). Wird nie ueberschritten.
 HARD_LIMIT_MS = 1500 * 1000
