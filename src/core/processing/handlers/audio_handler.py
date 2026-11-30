@@ -30,6 +30,7 @@ from src.core.resource_tracking import ResourceCalculator
 from src.processors.audio_cache_key import MODE_DIARIZED, MODE_PLAIN, VALID_MODES
 from src.processors.audio_processor import AudioProcessor
 from src.processors.diarized_audio_processor import DiarizedAudioProcessor
+from src.core.llm.usage_block import with_usage
 
 
 def _is_transcription_error_text(text: Optional[str]) -> bool:
@@ -304,7 +305,7 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
             }
             try:
                 repo.add_log_entry(job.job_id, "info", f"Sende Webhook-Callback an {callback_url}")
-                resp = post_webhook(url=str(callback_url), json=payload_final, headers=headers_final, timeout=30)
+                resp = post_webhook(url=str(callback_url), json=with_usage(payload_final), headers=headers_final, timeout=30)
                 repo.add_log_entry(
                     job.job_id,
                     "info",
@@ -333,7 +334,7 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
                     "data": None,
                 }
                 repo.add_log_entry(job.job_id, "info", f"Sende Error-Webhook an {callback_url}")
-                resp = post_webhook(url=str(callback_url), json=error_payload, headers=error_headers, timeout=30)
+                resp = post_webhook(url=str(callback_url), json=with_usage(error_payload), headers=error_headers, timeout=30)
                 repo.add_log_entry(job.job_id, "info", f"Error-Webhook Antwort: {getattr(resp, 'status_code', None)}")
             except Exception as webhook_err:
                 repo.add_log_entry(job.job_id, "error", f"Error-Webhook fehlgeschlagen: {str(webhook_err)}")

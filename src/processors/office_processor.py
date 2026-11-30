@@ -76,6 +76,10 @@ class OfficeProcessor:
 
         doc_type = _doc_type_from_suffix(path)
 
+        # Office wird nur mit lokalen Bibliotheken gelesen: kein Modell, also kostenlos.
+        from src.utils.performance_tracker import mark_no_model
+        mark_no_model()
+
         # Cache-Key über Dateiinhalt. Das ist einfach, robust und unabhängig vom Dateinamen.
         file_hash = md5_file(path)
         cache_root = Path(base_cache_dir)

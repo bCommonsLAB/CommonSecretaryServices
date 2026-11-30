@@ -72,6 +72,10 @@ class ResourceInfo(TypedDict):
     models_used: List[str]
     priced_requests: int
     unpriced_requests: int
+    # Je Modell-Aufruf eine Zeile (Zweck, Modell, Menge, Einheit, Kosten) —
+    # Quelle fuer den Block ``usage`` (core/llm/usage_block.py). Nur Zahlen
+    # und Kennungen, keine Inhalte.
+    requests: List[Dict[str, Any]]
 
 class ErrorInfo(TypedDict):
     """Fehler-Informationen"""
@@ -124,6 +128,35 @@ class PerformanceResult(TypedDict):
     tokens: int
     model: str
 
+def request_row(req: Any) -> Dict[str, Any]:
+    """
+    Ein Modell-Aufruf als Zeile fuer Metrik und Block ``usage``.
+
+    ``cost`` ist None, wenn kein Preis bekannt ist (LLMRequest.cost == 0.0).
+    Felder ohne Meldung des Anbieters fehlen bzw. sind None — nichts wird
+    geschaetzt.
+    """
+    cost = float(getattr(req, "cost", 0.0) or 0.0)
+    pages = getattr(req, "pages", None)
+    seconds = getattr(req, "seconds", None)
+    row: Dict[str, Any] = {
+        "purpose": str(getattr(req, "purpose", "") or ""),
+        "model": str(getattr(req, "model", "") or ""),
+        "unit": "pages" if pages is not None else "seconds" if seconds is not None else "tokens",
+        "tokens": int(getattr(req, "tokens", 0) or 0),
+        "prompt_tokens": getattr(req, "prompt_tokens", None),
+        "completion_tokens": getattr(req, "completion_tokens", None),
+        "cost": cost if cost > 0.0 else None,
+    }
+    if pages is not None:
+        row["pages"] = int(pages)
+    if seconds is not None:
+        row["seconds"] = float(seconds)
+    if getattr(req, "failed", False) is True:
+        row["failed"] = True
+    return row
+
+
 class PerformanceTracker:
     """
     Zentraler Performance-Tracker für API-Aufrufe und Prozessor-Operationen.
@@ -155,6 +188,10 @@ class PerformanceTracker:
         # True, wenn das Ergebnis aus dem Cache kam (kein Modell lief). None heisst
         # „nicht gemeldet" — der Processor hat create_response nicht durchlaufen.
         self.from_cache: Optional[bool] = None
+        # True, wenn der Weg ausdruecklich OHNE Modell arbeitet (Office, PDF nativ,
+        # Laden einer Web-Quelle). Erst damit gilt ein Eintrag ohne Aufruf als
+        # „kostenlos" statt „Preis unbekannt" — siehe metrics_repository.cost_status.
+        self.no_model: bool = False
 
         self.measurements: Measurements = {
             'process_id': process_id,
@@ -174,6 +211,7 @@ class PerformanceTracker:
                 'models_used': [],
                 'priced_requests': 0,
                 'unpriced_requests': 0,
+                'requests': [],
             },
             'error': None,
             'event': None,
@@ -302,6 +340,11 @@ class PerformanceTracker:
                 resources['priced_requests'] = resources.get('priced_requests', 0) + 1
             else:
                 resources['unpriced_requests'] = resources.get('unpriced_requests', 0) + 1
+            resources.setdefault('requests', []).append(request_row(req))
+
+    def set_no_model(self, no_model: bool = True) -> None:
+        """Vermerkt, dass dieser Weg ohne Modell arbeitet (dann: kostenlos, nicht unbekannt)."""
+        self.no_model = bool(no_model)
 
     def set_from_cache(self, from_cache: bool) -> None:
         """Vermerkt, ob das Ergebnis aus dem Cache kam (wird im Dashboard gezeigt)."""
@@ -326,7 +369,7 @@ class PerformanceTracker:
                 total_tokens = sum(req.tokens for req in requests)
                 # Verwende das erste Modell als Hauptmodell
                 model = requests[0].model if requests else 'unknown'
-                cost = total_tokens * 0.0001  # Standardkosten pro Token
+                cost = 0.0  # kein Preis bekannt: nichts schaetzen (frueher 0.0001 USD je Token)
                 self.add_resource_usage(
                     tokens=total_tokens,
                     cost=cost,
@@ -338,7 +381,7 @@ class PerformanceTracker:
                 total_tokens = sum(req.tokens for req in llm_info.requests)
                 # Verwende das erste Modell als Hauptmodell
                 model = llm_info.requests[0].model if llm_info.requests else 'unknown'
-                cost = total_tokens * 0.0001  # Standardkosten pro Token
+                cost = 0.0  # kein Preis bekannt: nichts schaetzen (frueher 0.0001 USD je Token)
                 self.add_resource_usage(
                     tokens=total_tokens,
                     cost=cost,
@@ -350,7 +393,7 @@ class PerformanceTracker:
                 total_tokens = sum(req.tokens for req in requests)
                 # Verwende das erste Modell als Hauptmodell
                 model = requests[0].model if requests else 'unknown'
-                cost = total_tokens * 0.0001  # Standardkosten pro Token
+                cost = 0.0  # kein Preis bekannt: nichts schaetzen (frueher 0.0001 USD je Token)
                 self.add_resource_usage(
                     tokens=total_tokens,
                     cost=cost,
@@ -359,7 +402,7 @@ class PerformanceTracker:
             # Für alte Dictionary-Struktur (Abwärtskompatibilität)
             elif isinstance(result, dict) and 'tokens' in result:
                 perf_result = cast(PerformanceResult, result)
-                cost = float(perf_result['tokens']) * 0.0001  # Standardkosten pro Token
+                cost = 0.0  # kein Preis bekannt: nichts schaetzen (frueher 0.0001 USD je Token)
                 self.add_resource_usage(
                     tokens=perf_result['tokens'],
                     cost=cost,
@@ -462,6 +505,7 @@ class PerformanceTracker:
                 'status': self.measurements['status'],
                 'async_processing': self.async_processing,  # Wichtig: Flache Struktur für async_processing
                 'from_cache': self.from_cache,
+                'no_model': self.no_model,
                 
                 # Event-Metadaten, falls vorhanden
                 'event': self.measurements.get('event', ''),
@@ -565,6 +609,20 @@ def get_performance_tracker(process_id: Optional[str] = None) -> Optional[Perfor
         else:
             return None
     return _performance_trackers.tracker
+
+def mark_no_model() -> None:
+    """
+    Vermerkt am Tracker des aktuellen Threads, dass dieser Weg ohne Modell arbeitet.
+
+    Nur so gilt ein Lauf ohne Modell-Aufruf als „kostenlos" und nicht als „Preis
+    unbekannt". Laeuft spaeter doch ein Modell (z. B. eine Vorlage nach der
+    Extraktion), zaehlen dessen Aufrufe — der Vermerk gilt nur fuer Laeufe ganz
+    ohne Aufruf. No-op ohne Tracker.
+    """
+    tracker = get_performance_tracker()
+    if tracker is not None:
+        tracker.set_no_model(True)
+
 
 def clear_performance_tracker():
     """Entfernt den Performance-Tracker für den aktuellen Thread."""

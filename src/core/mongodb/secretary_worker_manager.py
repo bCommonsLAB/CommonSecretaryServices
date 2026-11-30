@@ -61,6 +61,7 @@ from src.core.processing import registry
 from .secretary_repository import SecretaryJobRepository
 from src.utils.logger import register_log_observer, unregister_log_observer
 from src.utils.error_responses import redact_sensitive
+from src.core.llm.usage_block import with_usage
 
 
 logger = logging.getLogger(__name__)
@@ -368,7 +369,7 @@ class SecretaryWorkerManager:
                             headers["X-Callback-Token"] = str(callback_token)
                         try:
                             self.job_repo.add_log_entry(job.job_id, "info", f"Sende Error-Webhook an {callback_url}")
-                            resp = post_webhook(url=str(callback_url), json=payload, headers=headers, timeout=30)
+                            resp = post_webhook(url=str(callback_url), json=with_usage(payload), headers=headers, timeout=30)
                             self.job_repo.add_log_entry(job.job_id, "info", f"Error-Webhook Antwort: {getattr(resp, 'status_code', None)} ok={getattr(resp, 'ok', None)}")
                         except Exception as post_err:
                             self.job_repo.add_log_entry(job.job_id, "error", f"Error-Webhook-POST fehlgeschlagen: {str(post_err)}")

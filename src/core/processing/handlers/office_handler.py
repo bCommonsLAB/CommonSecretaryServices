@@ -25,6 +25,7 @@ from src.core.models.job_models import Job, JobProgress, JobResults
 from src.core.resource_tracking import ResourceCalculator
 from src.core.exceptions import ProcessingError
 from src.processors.office_processor import OfficeProcessor
+from src.core.llm.usage_block import with_usage
 
 
 async def handle_office_job(job: Job, repo: Any, resource_calculator: ResourceCalculator) -> None:
@@ -196,7 +197,7 @@ async def handle_office_job(job: Job, repo: Any, resource_calculator: ResourceCa
             },
         }
         try:
-            post_webhook(url=str(callback_url), json=payload_final, headers=headers, timeout=30)
+            post_webhook(url=str(callback_url), json=with_usage(payload_final), headers=headers, timeout=30)
         except Exception as e:
             repo.add_log_entry(job.job_id, "error", f"Webhook-POST fehlgeschlagen: {str(e)}")
 

@@ -49,6 +49,7 @@ from src.core.models.job_models import Job, JobProgress, JobResults
 from src.core.resource_tracking import ResourceCalculator
 from src.core.models.enums import ProcessingStatus
 from src.processors.pdf_processor import PDFProcessor
+from src.core.llm.usage_block import with_usage
 
 
 async def handle_pdf_job(job: Job, repo: Any, resource_calculator: ResourceCalculator) -> None:
@@ -351,7 +352,7 @@ async def handle_pdf_job(job: Job, repo: Any, resource_calculator: ResourceCalcu
 					error_headers["Authorization"] = f"Bearer {callback_token}"
 					error_headers["X-Callback-Token"] = str(callback_token)
 				repo.add_log_entry(job.job_id, "info", f"Sende Error-Webhook an {callback_url}")
-				resp = post_webhook(url=str(callback_url), json=error_payload, headers=error_headers, timeout=30)
+				resp = post_webhook(url=str(callback_url), json=with_usage(error_payload), headers=error_headers, timeout=30)
 				repo.add_log_entry(job.job_id, "info", f"Error-Webhook Antwort: {getattr(resp, 'status_code', None)}")
 			except Exception as webhook_err:
 				repo.add_log_entry(job.job_id, "error", f"Error-Webhook fehlgeschlagen: {str(webhook_err)}")
@@ -414,7 +415,7 @@ async def handle_pdf_job(job: Job, repo: Any, resource_calculator: ResourceCalcu
 			resp = traced_webhook_post(
 				job.job_id,
 				str(callback_url),
-				json=payload_final,
+				json=with_usage(payload_final),
 				headers=headers,
 				timeout=30,
 			)

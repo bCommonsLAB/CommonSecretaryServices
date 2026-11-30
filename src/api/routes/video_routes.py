@@ -80,6 +80,7 @@ video_upload_parser.add_argument('file', location='files', type=FileStorage, req
 video_upload_parser.add_argument('url', location='form', type=str, required=False, help='URL des Videos (alternativ zur Datei)')
 video_upload_parser.add_argument('target_language', location='form', type=str, default='de', required=False, help='Zielsprache für die Transkription')
 video_upload_parser.add_argument('source_language', location='form', type=str, default='auto', required=False, help='Quellsprache (auto für automatische Erkennung)')
+video_upload_parser.add_argument('translate', location='form', type=str, default='true', required=False, help='false = nichts nachtraeglich in target_language uebersetzen; das Transkript bleibt in der Originalsprache (default: true)')
 video_upload_parser.add_argument('template', location='form', type=str, required=False, help='Optional Template für die Verarbeitung')
 video_upload_parser.add_argument('useCache', location='form', type=str, default='true', required=False, help='Cache verwenden (true/false)')
 video_upload_parser.add_argument('force_refresh', location='form', type=str, default='false', required=False, help='Cache ignorieren und Verarbeitung erzwingen (true/false)')
@@ -103,6 +104,7 @@ video_json_parser = video_ns.parser()
 video_json_parser.add_argument('url', location='json', type=str, required=True, help='URL des Videos')
 video_json_parser.add_argument('target_language', location='json', type=str, default='de', required=False, help='Zielsprache für die Transkription')
 video_json_parser.add_argument('source_language', location='json', type=str, default='auto', required=False, help='Quellsprache (auto für automatische Erkennung)')
+video_json_parser.add_argument('translate', location='json', type=bool, default=True, required=False, help='false = nichts nachtraeglich in target_language uebersetzen (default: true)')
 video_json_parser.add_argument('template', location='json', type=str, required=False, help='Optional Template für die Verarbeitung')
 video_json_parser.add_argument('useCache', location='json', type=bool, default=True, required=False, help='Cache verwenden (default: True)')
 video_json_parser.add_argument('force_refresh', location='json', type=bool, default=False, required=False, help='Cache ignorieren und Verarbeitung erzwingen (default: False)')
@@ -262,10 +264,30 @@ async def process_youtube(url: str, source_language: str = 'auto', target_langua
     
     return result
 
+def read_translate_flag(value: Any) -> bool:
+    """
+    Liest den Schalter ``translate`` (wie bei /api/audio/process).
+
+    Fehlt er, gilt True (bisheriges Verhalten). Ein Wert, der weder wahr noch
+    falsch bedeutet, ist ein Fehler — er wuerde sonst still als True gelten.
+    """
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "1", "yes", "ja"):
+        return True
+    if text in ("false", "0", "no", "nein"):
+        return False
+    raise ProcessingError(f"Parameter 'translate' muss true oder false sein, nicht '{value}'")
+
+
 # Hilfsfunktion für die Video-Verarbeitung
 async def process_video(source: VideoSource, binary_data: Optional[bytes] = None, source_language: str = 'auto', target_language: str = 'de',
                        template: Optional[str] = None, use_cache: bool = True, 
-                       force_refresh: bool = False, process_id: Optional[str] = None) -> VideoResponse:
+                       force_refresh: bool = False, process_id: Optional[str] = None,
+                       translate: bool = True) -> VideoResponse:
     """
     Verarbeitet ein Video und extrahiert den Audio-Inhalt.
     
@@ -295,7 +317,8 @@ async def process_video(source: VideoSource, binary_data: Optional[bytes] = None
         target_language=target_language,
         source_language=source_language,
         template=template,
-        use_cache=use_cache
+        use_cache=use_cache,
+        translate=translate,
     )
     
     # Wenn force_refresh aktiviert ist, sollte die Prozessorlogik dies bereits berücksichtigt haben
@@ -501,6 +524,7 @@ class VideoProcessEndpoint(Resource):
             template: Optional[str] = None
             use_cache: bool = True
             force_refresh: bool = False
+            translate: bool = True
 
             # Prüfe ob Datei oder URL
             if request.files and 'file' in request.files and request.files['file'].filename:
@@ -526,6 +550,7 @@ class VideoProcessEndpoint(Resource):
                 use_cache = use_cache_str.lower() == 'true'
                 force_refresh_str = request.form.get('force_refresh', 'false')
                 force_refresh = force_refresh_str.lower() == 'true'
+                translate = read_translate_flag(request.form.get('translate'))
                 
                 logger.info(f"Verarbeite hochgeladene Datei: {uploaded_file.filename}")
             elif request.form and 'url' in request.form and request.form['url']:
@@ -541,6 +566,7 @@ class VideoProcessEndpoint(Resource):
                 use_cache = use_cache_str.lower() == 'true'
                 force_refresh_str = request.form.get('force_refresh', 'false')
                 force_refresh = force_refresh_str.lower() == 'true'
+                translate = read_translate_flag(request.form.get('translate'))
                 
                 logger.info(f"Verarbeite Video-URL aus form-data: {url}")
             else:
@@ -558,6 +584,7 @@ class VideoProcessEndpoint(Resource):
                 template = data.get('template')
                 use_cache = data.get('useCache', True)
                 force_refresh = data.get('force_refresh', False)
+                translate = read_translate_flag(data.get('translate'))
                 
                 logger.info(f"Verarbeite Video-URL aus JSON: {url}")
 
@@ -572,6 +599,7 @@ class VideoProcessEndpoint(Resource):
                     "template": template or None,
                     "use_cache": use_cache,
                     "force_refresh": force_refresh,
+                    "translate": translate,
                     "webhook": {"url": callback_url, "token": callback_token, "jobId": job_id_form},
                 }
                 if source.url:
@@ -612,7 +640,8 @@ class VideoProcessEndpoint(Resource):
                 template=template,
                 use_cache=use_cache,
                 force_refresh=force_refresh,
-                process_id=process_id
+                process_id=process_id,
+                translate=translate,
             ))
             
             # Konvertiere Ergebnis in Dict und gib es zurück

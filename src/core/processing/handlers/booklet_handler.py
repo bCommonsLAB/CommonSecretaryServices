@@ -39,6 +39,7 @@ from src.core.models.booklet import BookletRequest
 from src.core.models.job_models import Job, JobProgress
 from src.core.resource_tracking import ResourceCalculator
 from src.processors.booklet_processor import BookletProcessor
+from src.core.llm.usage_block import with_usage
 
 
 def _raw_parameters(job: Job) -> Dict[str, Any]:
@@ -145,7 +146,7 @@ async def handle_booklet_job(job: Job, repo: Any, resource_calculator: ResourceC
             traced_webhook_post(
                 job.job_id,
                 str(callback_url),
-                json=payload,
+                json=with_usage(payload),
                 headers=_webhook_headers(webhook.get("token")),
                 timeout=30,
             )

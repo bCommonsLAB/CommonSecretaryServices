@@ -571,7 +571,7 @@ class VideoProcessor(CacheableProcessor[VideoAnyResult]):
             
             return title, duration, video_id
 
-    def _create_cache_key(self, source: Union[str, VideoSource], target_language: str = 'de', template: Optional[str] = None) -> str:
+    def _create_cache_key(self, source: Union[str, VideoSource], target_language: str = 'de', template: Optional[str] = None, translate: bool = True) -> str:
         """
         Erstellt einen Cache-Schlüssel basierend auf der Video-Quelle, Zielsprache und Template.
         
@@ -610,6 +610,11 @@ class VideoProcessor(CacheableProcessor[VideoAnyResult]):
         # Template hinzufügen, wenn vorhanden
         if template:
             cache_key += f"|template={template}"
+
+        # Eigener Eintrag fuer das unuebersetzte Transkript; der bisherige
+        # Schluessel bleibt fuer translate=True gueltig.
+        if not translate:
+            cache_key += "|translate=0"
             
         self.logger.debug(f"Cache-Schlüssel erstellt: {cache_key}")
         
@@ -905,9 +910,16 @@ class VideoProcessor(CacheableProcessor[VideoAnyResult]):
         source_language: str = 'auto',
         template: Optional[str] = None,
         use_cache: bool = True,
-        binary_data: Optional[bytes] = None
+        binary_data: Optional[bytes] = None,
+        translate: bool = True,
     ) -> VideoResponse:
-        """Verarbeitet ein Video."""
+        """
+        Verarbeitet ein Video.
+
+        translate=False: Das Transkript bleibt in der Originalsprache; ohne den
+        Schalter uebersetzt die Audio-Stufe es in target_language, sobald die
+        erkannte Sprache abweicht (ein Aufruf eines Sprachmodells).
+        """
         working_dir: Path = Path(self.temp_dir) / "video" / str(uuid.uuid4())
         working_dir.mkdir(parents=True, exist_ok=True)
         temp_video_path: Optional[Path] = None
@@ -921,7 +933,7 @@ class VideoProcessor(CacheableProcessor[VideoAnyResult]):
                 video_source: VideoSource = source
 
             # Cache-Schlüssel generieren und prüfen
-            cache_key = self._create_cache_key(source, target_language, template)
+            cache_key = self._create_cache_key(source, target_language, template, translate)
             if use_cache and self.is_cache_enabled():
                 cache_hit, cached_result = self.get_from_cache(cache_key)
                 if cache_hit and cached_result:
@@ -1048,7 +1060,8 @@ class VideoProcessor(CacheableProcessor[VideoAnyResult]):
                 source_language=source_language,
                 target_language=target_language,
                 template=template,
-                use_cache=use_cache
+                use_cache=use_cache,
+                translate=translate,
             )
 
             # Erkannte Quellsprache aktualisieren

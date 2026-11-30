@@ -123,7 +123,7 @@ def test_mixed_prices_are_a_marked_lower_bound() -> None:
     totals = summarize_usage(docs)["totals"]
     assert totals["cost_status"] == "partial"
     assert totals["cost"] == pytest.approx(0.05)
-    assert totals["cost_status_counts"] == {"known": 1, "partial": 0, "unknown": 1, "cache": 0}
+    assert totals["cost_status_counts"] == {"known": 1, "partial": 0, "unknown": 1, "cache": 0, "free": 0}
 
 
 def test_cache_hits_count_as_zero_cost() -> None:

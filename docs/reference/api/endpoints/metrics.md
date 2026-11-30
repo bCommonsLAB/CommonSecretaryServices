@@ -24,7 +24,10 @@ Optional, an jedem `POST /api/...`. Der Dienst legt sie am Metrik-Eintrag unter
 | `X-Worker-Id` | `worker_id` | Worker des Aufrufers |
 | `X-Start-Request-Id` | `start_request_id` | Start-Anfrage des Aufrufers |
 
-Nur Kennungen: 1 bis 128 Zeichen aus `A-Z a-z 0-9 . _ : -`. Ein anderer Wert wird
+Nur Kennungen: 1 bis 128 Zeichen aus `A-Z a-z 0-9 . _ : -`; `X-Source-Item-Id` darf
+bis 512 Zeichen lang sein. Speicher-Ids, die andere Zeichen enthalten (Base64 eines
+Pfads mit `/`, `+`, `=`), sendet der Aufrufer als `b64u:<base64url ohne Füllzeichen>`,
+und wenn auch das zu lang wäre als `sha256:<hex>` (seit Welle K3). Ein anderer Wert wird
 verworfen (Warnung im Log mit dem Header-Namen, ohne den Wert). Fehlen die Header,
 ist `correlation` ein leeres Objekt.
 
@@ -79,15 +82,15 @@ oder `from` ist Pflicht.
     "totals": {
       "requests": 3, "total_tokens": 18234, "cost": 0.0333, "cost_currency": "USD",
       "cost_status": "partial",
-      "cost_status_counts": { "known": 2, "partial": 0, "unknown": 1, "cache": 0 }
+      "cost_status_counts": { "known": 2, "partial": 0, "unknown": 1, "cache": 0, "free": 0 }
     },
     "groups": [
       { "processor": "pdf", "models": ["mistral-ocr-latest"], "requests": 1, "total_tokens": 0,
         "cost": 0.012, "cost_currency": "USD", "cost_status": "known",
-        "cost_status_counts": { "known": 1, "partial": 0, "unknown": 0, "cache": 0 } },
+        "cost_status_counts": { "known": 1, "partial": 0, "unknown": 0, "cache": 0, "free": 0 } },
       { "processor": "rag", "models": ["voyage-3-large"], "requests": 1, "total_tokens": 9114,
         "cost": null, "cost_currency": "USD", "cost_status": "unknown",
-        "cost_status_counts": { "known": 0, "partial": 0, "unknown": 1, "cache": 0 } }
+        "cost_status_counts": { "known": 0, "partial": 0, "unknown": 1, "cache": 0, "free": 0 } }
     ],
     "entries": [
       { "timestamp": "2026-11-29T10:15:02.114000+00:00", "process_id": "job-6f1c…", "processor": "pdf",
@@ -95,6 +98,8 @@ oder `from` ist Pflicht.
         "duration_seconds": 41.207, "models": ["mistral-ocr-latest"], "total_tokens": 0,
         "cost": 0.012, "cost_currency": "USD", "cost_status": "known",
         "priced_requests": 1, "unpriced_requests": 0,
+        "requests": [ { "purpose": "mistral_ocr", "model": "mistral-ocr-latest", "unit": "pages", "tokens": 0,
+                        "prompt_tokens": null, "completion_tokens": null, "pages": 12, "cost": 0.012 } ],
         "correlation": { "library_id": "lib-1", "job_id": "3b0e…", "source_item_id": "item-9" } }
     ],
     "paging": { "offset": 0, "limit": 100, "next_offset": null }
@@ -122,19 +127,35 @@ Je Eintrag (wie im Dashboard, `cost_status` in `metrics_repository.py`):
 | `partial` | einige ja, einige nicht: `cost` ist eine Untergrenze |
 | `unknown` | kein Preis bekannt: `cost` ist `null` |
 | `cache` | Ergebnis aus dem Cache, kein Modell lief: `cost` ist `0` |
+| `free` | der Weg arbeitet ohne Modell und hat das gemeldet (Office, PDF nativ/Tesseract, `/api/media/*`): `cost` ist `0` |
+
+`free` gibt es seit Welle K3. Ein Eintrag ohne Modell-Aufruf ist nur dann `free`,
+wenn der Weg es ausdrücklich meldet (`no_model` am Eintrag); sonst bleibt er
+`unknown`, weil ein nicht erfasstes Modell genauso aussähe. Ältere Einträge
+dieser Wege bleiben `unknown`.
 
 Je Summe (`totals`, `groups`):
 
 | Wert | Bedeutung |
 |---|---|
-| `known` | jeder Eintrag ist `known` oder `cache` |
+| `known` | jeder Eintrag ist `known`, `cache` oder `free`, mindestens einer `known` |
+| `free` | nur `free` (und `cache`) |
 | `cache` | nur Cache-Treffer |
-| `unknown` | kein Eintrag hat einen Preis: `cost` ist `null` |
+| `unknown` | kein Eintrag hat einen Preis: `cost` ist `null` (auch `free` neben `unknown`) |
 | `partial` | gemischt: `cost` ist eine Untergrenze; `cost_status_counts` nennt die Anteile |
 | `null` | keine Einträge zum Filter; `cost` ist `null` |
 
 `priced_requests` und `unpriced_requests` sind `null` bei alten Einträgen, die
 diese Zählung noch nicht tragen.
+
+`requests` nennt je Modell-Aufruf Zweck, Modell, Einheit (`tokens`, `pages`,
+`seconds`), Menge und Kosten — dieselben Zeilen wie im Block
+[`usage`](usage.md). `null` bei Einträgen vor Welle K3.
+
+Ein Eintrag, dessen Route mit 4xx/5xx geantwortet hat, trägt seit K3 `status`
+`error`, auch wenn keine Ausnahme durchschlug (z. B. Transformation mit leerer
+Modell-Antwort: HTTP 400). Der gescheiterte Aufruf steht mit `failed: true`,
+Modell und Verbrauch in `requests`.
 
 `async_processing` wird ausgegeben, wie es gespeichert ist; der Worker setzt es
 nicht. Einen Job-Lauf erkennt man an `endpoint` `/jobs/<job_type>`.

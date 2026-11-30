@@ -20,6 +20,7 @@ Unterstützt Datei-Upload, Video-URL und asynchrone Verarbeitung per Webhook.
 | `url` | String | No* | - | Video URL (alternative to file upload) |
 | `source_language` | String | No | `auto` | Source language for transcription |
 | `target_language` | String | No | `de` | Target language for translation |
+| `translate` | Boolean | No | `true` | `false` = keep the transcript in its original language; without it the audio stage translates into `target_language` when the detected language differs (one LLM call). Same switch as `/api/audio/process`. Any value other than true/false is an error |
 | `template` | String | No | - | Optional template name |
 | `useCache` | Boolean | No | `true` | Whether to use cache |
 | `force_refresh` | Boolean | No | `false` | Cache ignorieren |
