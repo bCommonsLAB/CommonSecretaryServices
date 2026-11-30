@@ -1,5 +1,7 @@
 # Webhook: Sprecherfelder flach in `data`
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 07.10.2026. Auftrag: `docs/handover-webhook-speakers-segments.md`.
 
 ## Befund

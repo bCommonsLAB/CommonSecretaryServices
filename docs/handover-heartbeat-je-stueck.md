@@ -1,5 +1,7 @@
 # Hand-off: Heartbeat je Stück während der Sprecher-Transkription
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 07.10.2026, spät. Owner-Entscheidung: Heartbeat im Secretary, nicht
 kleinere Stücke und nicht ein längerer Watchdog im KnowledgeScout.
 Vorgeschichte: PR #28 (P1/P2), PR #29 (Webhook mit `speakers`, `segments`,

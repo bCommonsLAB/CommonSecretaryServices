@@ -1,5 +1,7 @@
 # Hand-off: Verlässlichkeit, Teil 2 — Sprache je Stück, Wort-Zeitmarken, Schleifen-Wächter; Zielbild lokales Whisper und getrennte Sprecher
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 09.10.2026. Baut auf Branch `claude/transkript-verlaesslichkeit-6e7aa8`
 (Commits `0e4951b`, `a23309b`, `96752db`) auf. Vorgänger:
 `handover-transkript-verlaesslichkeit.md` (Auftrag Teil 1) und

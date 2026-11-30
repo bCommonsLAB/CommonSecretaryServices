@@ -1,5 +1,7 @@
 # Hand-off an KnowledgeScout: Verlässlichkeit je Abschnitt im Audio-Ergebnis
 
+> **Nachtrag 30.11.2026:** Die Route `POST /api/audio/process-diarized`, der Job-Modus `mode=diarized` und der Use-Case `diarized_transcription` wurden entfernt (Sprecher-Erkennung macht die aufrufende Anwendung). Was dieses Dokument dazu beschreibt, ist Stand von damals und gilt nicht mehr.
+
 Stand 09.10.2026. Secretary-Branch `claude/transkript-verlaesslichkeit-6e7aa8`
 (Commit `0e4951b`, von `main`). Vorgänger: `handover-transkript-verlaesslichkeit.md`
 (Auftrag und Befund) und `handover-webhook-speakers-segments.md` (Webhook mit

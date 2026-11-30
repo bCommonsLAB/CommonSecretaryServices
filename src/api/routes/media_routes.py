@@ -19,7 +19,7 @@ Medien einer Webseite oder Player-Adresse per yt-dlp fuer KnowledgeScout
   Temp-Verzeichnis und liefert die Datei als Antwort — fuer alles, was keine
   direkte Audio-Datei ist. Mit `nur_audio` (Vorgabe true) zieht ffmpeg die
   Tonspur als m4a heraus: KnowledgeScout braucht fuer Videos nur die
-  Transkription, und Audio-Optionen (Sprecher, Kontext, Begriffe) gelten nur
+  Transkription, und Audio-Optionen (Kontext, Begriffe) gelten nur
   fuer Audio.
 - /playlist loest eine Playlist (YouTube, Vimeo, PeerTube — alles, was yt-dlp
   als Playlist kennt) flach auf: nur die Liste der Eintraege, kein Abruf je

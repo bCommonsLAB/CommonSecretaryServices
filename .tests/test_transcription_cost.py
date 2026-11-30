@@ -103,16 +103,6 @@ def test_transcribe_keeps_tokens_when_provider_reports_them() -> None:
     assert request.cost == 0.0
 
 
-def test_diarized_duration_usage_without_price_stays_unpriced() -> None:
-    antwort = SimpleNamespace(text="A: Hallo.", segments=[],
-                              usage=SimpleNamespace(type="duration", seconds=27))
-    _response, request, _dropped = _provider(antwort).transcribe_diarized(
-        b"audio", model="gpt-4o-transcribe-diarize"
-    )
-    assert request.tokens == 0
-    assert request.cost == 0.0
-
-
 def test_metric_counts_duration_call_as_priced() -> None:
     _result, request = _provider(DAUER_ANTWORT).transcribe(b"audio", model="gpt-transcribe")
     tracker = PerformanceTracker("test-transcription-cost")

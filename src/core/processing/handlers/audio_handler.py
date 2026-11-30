@@ -27,10 +27,29 @@ from src.core.models.enums import ProcessingStatus
 from src.core.llm.transcription_context import TranscriptionContext
 from src.core.models.job_models import Job, JobProgress, JobResults
 from src.core.resource_tracking import ResourceCalculator
-from src.processors.audio_cache_key import MODE_DIARIZED, MODE_PLAIN, VALID_MODES
 from src.processors.audio_processor import AudioProcessor
-from src.processors.diarized_audio_processor import DiarizedAudioProcessor
 from src.core.llm.usage_block import with_usage
+
+
+# Einziger Modus des Audio-Jobs. Das Feld ``mode`` bleibt lesbar, damit ein alter
+# Client mit ``mode: "diarized"`` einen klaren Fehler bekommt statt eines Transkripts
+# ohne Sprecher.
+MODE_PLAIN = "plain"
+# Am 30.11.2026 entfernt (Sprecher-Erkennung ueber das OpenAI-Diarize-Modell).
+REMOVED_MODE_DIARIZED = "diarized"
+
+
+def _require_plain_mode(mode: str) -> None:
+    """Wirft bei jedem Modus ausser 'plain' — kein stiller Rueckfall auf 'plain'."""
+    if mode == MODE_PLAIN:
+        return
+    if mode == REMOVED_MODE_DIARIZED:
+        raise ValueError(
+            "Audio-Modus 'diarized' wird nicht mehr unterstuetzt: die Sprecher-Erkennung "
+            "wurde am 30.11.2026 aus dem Dienst entfernt. Bitte den Job ohne 'mode' "
+            "(oder mit mode='plain') senden; Sprecher ordnet die aufrufende Anwendung zu."
+        )
+    raise ValueError(f"Unbekannter Audio-Modus im Job: '{mode}' (erlaubt: '{MODE_PLAIN}')")
 
 
 def _is_transcription_error_text(text: Optional[str]) -> bool:
@@ -52,7 +71,8 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
     - source_language, target_language
     - template (optional)
     - transcription_context (optional): { language, languages, prompt, keywords }
-    - mode (optional): 'plain' (Default) oder 'diarized' (Sprecher-Erkennung)
+    - mode (optional): nur 'plain' (Default). 'diarized' wurde am 30.11.2026 entfernt
+      und fuehrt zu einem Fehler (phase=error), ebenso jeder unbekannte Wert.
     - use_cache
     - webhook: { url, token, jobId } (optional)
     """
@@ -96,8 +116,6 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
 
     mode_any: Any = getattr(params, "mode", None) or extra.get("mode") or MODE_PLAIN
     mode = str(mode_any)
-    if mode not in VALID_MODES:
-        raise ValueError(f"Unbekannter Audio-Modus im Job: '{mode}' (erlaubt: {', '.join(sorted(VALID_MODES))})")
 
     # Kontext zur Aufnahme (Thema, Begriffe, Sprachen). Eigenes Feld, weil "context"
     # oben die Datei-Metadaten fuers Template meint.
@@ -157,13 +175,13 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
     )
     _post_progress("initializing", 5, "Job initialisiert")
 
-    processor = (
-        DiarizedAudioProcessor(resource_calculator=resource_calculator, process_id=job.job_id)
-        if mode == MODE_DIARIZED
-        else AudioProcessor(resource_calculator=resource_calculator, process_id=job.job_id)
-    )
+    processor = AudioProcessor(resource_calculator=resource_calculator, process_id=job.job_id)
 
     try:
+        # Im try, damit ein Client mit Webhook den Fehler als phase=error bekommt
+        # und nicht bis zum Watchdog auf einen Callback wartet.
+        _require_plain_mode(mode)
+
         repo.update_job_status(
             job_id=job.job_id,
             status="processing",
@@ -171,61 +189,16 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
         )
         _post_progress("running", 20, "Audio-Verarbeitung gestartet")
 
-        if mode == MODE_DIARIZED:
-            # Zaehlt fertige Stuecke, nicht die Nummer: die Stuecke laufen parallel
-            # und koennen ausser der Reihe fertig werden. "percent" ist der zuletzt
-            # gemeldete Wert; der Heartbeat wiederholt ihn, statt einen zu erfinden.
-            chunk_state: Dict[str, int] = {"finished": 0, "percent": 20}
-
-            def _report_transcribing(percent: int, message: str) -> None:
-                """Ein Weg fuer fertiges Stueck und Lebenszeichen: Job-Log, Job-Status, Webhook."""
-                repo.add_log_entry(job.job_id, "info", message)
-                try:
-                    repo.update_job_status(
-                        job_id=job.job_id,
-                        status="processing",
-                        progress=JobProgress(step="transcribing", percent=percent, message=message),
-                    )
-                except Exception:
-                    # Fortschritt darf die Transkription nicht abbrechen.
-                    pass
-                _post_progress("transcribing", percent, message)
-
-            def _on_chunk_done(index: int, total: int, duration_s: float, speaker_count: int) -> None:
-                chunk_state["finished"] += 1
-                percent = 20 + int(70 * chunk_state["finished"] / max(total, 1))
-                chunk_state["percent"] = min(percent, 90)
-                _report_transcribing(
-                    chunk_state["percent"],
-                    f"Stück {index}/{total} transkribiert ({duration_s:.0f} s, {speaker_count} Sprecher)",
-                )
-
-            def _on_chunk_alive(index: int, total: int, elapsed_s: float) -> None:
-                # Lebenszeichen fuer den Client-Watchdog (KnowledgeScout: 600 s ohne Callback = failed).
-                # Ganze Minuten, kein neuer Prozentwert.
-                minutes = int(elapsed_s // 60)
-                _report_transcribing(chunk_state["percent"], f"Stück {index}/{total} läuft seit {minutes} min")
-
-            result = await cast(DiarizedAudioProcessor, processor).process_diarized(
-                audio_source=normalized_path,
-                source_info=source_info,
-                source_language=source_language,
-                use_cache=use_cache,
-                transcription_context=transcription_context,
-                on_chunk_done=_on_chunk_done,
-                on_chunk_alive=_on_chunk_alive,
-            )
-        else:
-            result = await processor.process(
-                audio_source=normalized_path,
-                source_info=source_info,
-                source_language=source_language,
-                target_language=target_language,
-                template=template,
-                use_cache=use_cache,
-                transcription_context=transcription_context,
-                translate=translate,
-            )
+        result = await processor.process(
+            audio_source=normalized_path,
+            source_info=source_info,
+            source_language=source_language,
+            target_language=target_language,
+            template=template,
+            use_cache=use_cache,
+            transcription_context=transcription_context,
+            translate=translate,
+        )
 
         status_value = getattr(result, "status", None)
         if status_value == ProcessingStatus.ERROR:
@@ -249,9 +222,6 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
             transcription_any: Any = data_any.get("transcription")
             if isinstance(transcription_any, dict):
                 transcript_text = cast(Optional[str], transcription_any.get("text"))
-            # Sprecher-Weg: output_text traegt die Absaetze mit Praefix (identisch zu transcription.text)
-            if transcript_text is None and isinstance(data_any.get("output_text"), str):
-                transcript_text = cast(str, data_any.get("output_text"))
 
         repo.update_job_status(
             job_id=job.job_id,
@@ -289,8 +259,8 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
             if callback_token:
                 headers_final["Authorization"] = f"Bearer {callback_token}"
                 headers_final["X-Callback-Token"] = str(callback_token)
-            def _note_missing_speaker_data(message: str) -> None:
-                # Einmal am Job, nicht als leere speakers/segments im Payload.
+            def _note_missing_result_data(message: str) -> None:
+                # Einmal am Job, nicht als erfundene leere segments im Payload.
                 repo.add_log_entry(job.job_id, "warning", message)
 
             payload_final: Dict[str, Any] = {
@@ -300,7 +270,7 @@ async def handle_audio_job(job: Job, repo: Any, resource_calculator: ResourceCal
                 "data": build_audio_completed_data(
                     result_dict,
                     fallback_text=transcript_text,
-                    on_missing=_note_missing_speaker_data,
+                    on_missing=_note_missing_result_data,
                 ),
             }
             try:

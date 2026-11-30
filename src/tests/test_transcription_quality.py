@@ -43,7 +43,6 @@ from src.core.models.audio import (
     TranscriptionWord,
 )
 from src.core.models.llm import LLMRequest
-from src.processors.diarized_audio_processor import DiarizedAudioProcessor
 from src.utils.transcription_utils import WhisperTranscriber
 
 VERBOSE_JSON = SimpleNamespace(
@@ -548,23 +547,6 @@ class TestAbschlussdaten(unittest.TestCase):
         })
         self.assertEqual(data["segments"], [segment])
         self.assertEqual(data["language"], "de")
-
-    def test_diarized_data_marks_segments_as_without_values(self) -> None:
-        result = AudioProcessingResult(
-            transcription=TranscriptionResult(
-                text="**Sprecher A:** Hallo", source_language="de",
-                segments=[TranscriptionSegment("Hallo", 0, 0.0, 1.0, speaker="Sprecher A")],
-                detected_language=None,
-            ),
-            metadata=AudioMetadata(duration=1.0, process_dir="x"),
-        )
-        data = DiarizedAudioProcessor._to_data(result, "gpt-4o-transcribe-diarize", [], chunk_count=1, from_cache=False)
-        segment = data["segments"][0]
-        self.assertEqual(segment["speaker"], "Sprecher A")
-        self.assertEqual(segment["quality_source"], "none")
-        self.assertIsNone(segment["avg_logprob"])
-        self.assertIsNone(data["language"])
-        self.assertEqual(data["speakers"], ["Sprecher A"])
 
 
 if __name__ == "__main__":

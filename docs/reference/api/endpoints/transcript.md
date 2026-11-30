@@ -12,8 +12,9 @@ Sprecherliste, Folien-Transkripte) und schlägt vor:
 - **`ersetzungen`** für Hörfehler bei Namen, Zahlen, Orten und Fachbegriffen
 - **`sprecher`**: Zuordnung Sprecher-Label → Person
 
-Hintergrund: Das Sprecher-Modell (`/audio/process-diarized`) nimmt keinen Kontext an.
-Der volle Kontext (Einladung, Folien) wirkt erst hier, im Textschritt. Modell: Use-Case
+Hintergrund: Der volle Kontext (Einladung, Folien) wirkt erst hier, im Textschritt.
+(Der Sprecher-Endpunkt `/audio/process-diarized` ist seit 30.11.2026 entfernt; die
+Sprecher-Labels im Transkript liefert die aufrufende Anwendung.) Modell: Use-Case
 `chat_completion`, Temperatur 0. Das Antwortschema steht **ausdrücklich im Prompt**;
 der Dienst erzwingt kein `schema_json`, prüft die Antwort aber streng (siehe Regeln).
 

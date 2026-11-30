@@ -59,7 +59,7 @@ import time
 
 from src.core.models.transformer import TransformerResponse
 from src.core.llm.transcription_context import TranscriptionContext
-from src.processors.audio_cache_key import MODE_PLAIN, build_audio_cache_key_base
+from src.processors.audio_cache_key import build_audio_cache_key_base
 from src.core.resource_tracking import ResourceCalculator
 from src.core.exceptions import ProcessingError
 from src.utils.http_fetch import DownloadTooLarge, download_to_file
@@ -660,8 +660,8 @@ class AudioProcessor(CacheableProcessor[AudioProcessingResult]):
     def _create_cache_key(self, audio_path: str, source_info: Optional[Dict[str, Any]] = None, 
                          target_language: Optional[str] = None, template: Optional[str] = None,
                          transcription_context: Optional[TranscriptionContext] = None,
-                         mode: str = MODE_PLAIN, translate: bool = True) -> str:
-        """Erstellt einen Cache-Schlüssel basierend auf Audio-Quelle, Zielsprache, Template, Kontext und Modus.
+                         translate: bool = True) -> str:
+        """Erstellt einen Cache-Schlüssel basierend auf Audio-Quelle, Zielsprache, Template und Kontext.
         
         Args:
             audio_path: Pfad zur Audio-Datei
@@ -671,9 +671,8 @@ class AudioProcessor(CacheableProcessor[AudioProcessingResult]):
             transcription_context: Optionaler Kontext zur Aufnahme. Gehoert ZWINGEND in
                 den Schlüssel: anderer Kontext heisst anderes Transkript, sonst käme das
                 Ergebnis eines früheren Laufs zurück.
-            mode: 'plain' (Volltext) oder 'diarized' (mit Sprechern). Der Modus gehoert
-                ebenso zwingend hinein — sonst liefert der Sprecher-Weg das gecachte
-                Ergebnis des normalen Wegs fuer dieselbe Datei.
+            translate: False, wenn kein Stueck nachtraeglich uebersetzt werden soll;
+                nur der abweichende Wert steht im Schlüssel.
             
         Returns:
             str: Der generierte Cache-Schlüssel
@@ -684,7 +683,6 @@ class AudioProcessor(CacheableProcessor[AudioProcessingResult]):
             target_language=target_language,
             template=template,
             transcription_context=transcription_context,
-            mode=mode,
             translate=translate,
         )
         self.logger.debug(f"Cache-Schlüssel erstellt: {base_key}")

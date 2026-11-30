@@ -170,6 +170,8 @@ class LLMConfigManager:
             mongodb_models = self._load_models_from_mongodb()
             
             for use_case_name, model_id in mongodb_configs.items():
+                if not self._is_known_use_case(use_case_name, "MongoDB (llm_use_case_config)"):
+                    continue
                 # Extrahiere Provider und Modell-Name aus model_id
                 if '/' in model_id:
                     provider, model_name = model_id.split('/', 1)
@@ -194,6 +196,8 @@ class LLMConfigManager:
             use_cases_config = cast(Dict[str, Any], llm_config_data.get('use_cases', {}))
             
             for use_case_name, use_case_data in use_cases_config.items():
+                if not self._is_known_use_case(use_case_name, "config.yaml (llm_config.use_cases)"):
+                    continue
                 if isinstance(use_case_data, dict):
                     use_case_data_typed = cast(Dict[str, Any], use_case_data)
                     use_cases[use_case_name] = UseCaseConfig(
@@ -208,6 +212,24 @@ class LLMConfigManager:
             use_cases=use_cases
         )
     
+    @staticmethod
+    def _is_known_use_case(use_case_name: str, source: str) -> bool:
+        """
+        Prueft einen gespeicherten Use-Case-Schluessel gegen ``UseCase``.
+
+        Gespeicherte Konfigurationen koennen Use-Cases enthalten, die es im Code nicht
+        mehr gibt (z.B. ``diarized_transcription``, Route am 30.11.2026 entfernt). Ein
+        solcher Eintrag wird nicht geladen und mit einer Warnung gemeldet — der
+        gespeicherte Eintrag selbst bleibt unveraendert, alle anderen laden normal.
+        """
+        if use_case_name in {uc.value for uc in UseCase}:
+            return True
+        logger.warning(
+            f"Unbekannter Use-Case '{use_case_name}' in {source} wird ignoriert "
+            f"(im Code nicht mehr vorhanden). Der Eintrag kann dort geloescht werden."
+        )
+        return False
+
     def get_provider_for_use_case(self, use_case: UseCase | str) -> Optional[LLMProvider]:
         """
         Gibt den konfigurierten Provider für einen Use-Case zurück.
