@@ -442,6 +442,22 @@ class OpenRouterProvider:
                 content_tail=tail,
             )
             
+            # Leerer Text trotz Ausgabe-Tokens: festhalten, woran es lag. Typisch sind
+            # finish_reason "length" (Ausgabe abgeschnitten) oder ein Modell, das nur
+            # Denk-Text liefert (message.reasoning) und keinen Inhalt.
+            if not content.strip():
+                message_any = cast(Any, response.choices[0].message)
+                reasoning_any = getattr(message_any, "reasoning", None) or getattr(message_any, "reasoning_content", None)
+                logger.warning(
+                    "OpenRouter chat_completion: leere Antwort",
+                    model=model,
+                    served_model=served_model,
+                    finish_reason=finish_reason,
+                    completion_tokens=completion_tokens,
+                    reasoning_chars=len(str(reasoning_any)) if reasoning_any else 0,
+                    response_format=bool(api_params.get("response_format")),
+                )
+
             # Tokens extrahieren
             tokens = total_tokens
             
