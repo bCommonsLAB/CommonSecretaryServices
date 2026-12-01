@@ -1979,3 +1979,7 @@ def get_openrouter_models_from_api() -> Any:
         }), 500
 
 
+# Endpunkte fuer "auswaehlen, pruefen, zuordnen" liegen in einem eigenen Modul und
+# haengen sich an dieses Blueprint. Der Import steht am Ende, weil das Modul
+# `llm_config` und `USE_CASE_LABELS` von hier braucht.
+from . import llm_assignment_routes  # noqa: E402,F401
