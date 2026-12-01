@@ -37,66 +37,50 @@
         <!-- Tab 1: Use-Case-Konfiguration -->
         <div class="tab-pane fade show active" id="use-case-pane" role="tabpanel" aria-labelledby="use-case-tab">
             <div class="card">
-                <div class="card-header">
+                <div class="card-header d-flex justify-content-between align-items-center">
                     <h3>Use-Case Konfiguration</h3>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="assignment-refresh">Katalog neu abgleichen</button>
                 </div>
                 <div class="card-body">
                     <p class="text-muted">
-                        Konfigurieren Sie für jeden Use-Case den Provider und das Modell.
+                        Modell suchen, auswählen, zuordnen. Vor dem Speichern läuft eine Probe mit genau diesem Modell;
+                        scheitert sie, bleibt die bisherige Zuordnung stehen. Ein Modell, das noch nicht unter
+                        „Available LLMs“ steht, wird beim Zuordnen automatisch angelegt.
                     </p>
-                    
-                    <form id="llm-config-form">
-                        {# Dynamische Use-Case-Konfiguration #}
-                        {% for uc in all_use_cases %}
-                        {% set uc_cfg = use_cases[uc] if use_cases and uc in use_cases else None %}
-                        {% set uc_def = use_case_defaults[uc] if use_case_defaults and uc in use_case_defaults else None %}
-                        {% set selected_provider = (uc_cfg['provider'] if uc_cfg else (uc_def['provider'] if uc_def and 'provider' in uc_def else '')) %}
-                        {% set selected_model = (uc_cfg['model'] if uc_cfg else (uc_def['model'] if uc_def and 'model' in uc_def else '')) %}
-                        {# Wichtig: In der Use-Case-Konfiguration erwarten wir als Value eine vollständige model_id: "{provider}/{model_name}".
-                           Das Backend speichert Use-Case-Zuordnungen als model_id und validiert gegen MongoDB. #}
-                        {% set selected_model_value = selected_model %}
-                        {% if selected_provider and selected_model and not selected_model.startswith(selected_provider ~ '/') %}
-                        {% set selected_model_value = selected_provider ~ '/' ~ selected_model %}
-                        {% endif %}
-                        <div class="form-group mb-4">
-                            <label for="{{ uc }}-provider">
-                                <strong>
-                                    {{ (use_case_labels[uc] if use_case_labels and uc in use_case_labels else (uc|replace('_',' ')|title)) }}
-                                </strong>
-                            </label>
-                            <div class="row">
-                                <div class="col-md-6">
-                                    <select class="form-control" id="{{ uc }}-provider" name="{{ uc }}-provider">
-                                        {# Wenn der aktuell gespeicherte Provider nicht in der Provider-Liste ist: als ersten Eintrag zeigen #}
-                                        {% if selected_provider and (not providers or selected_provider not in providers) %}
-                                        <option value="{{ selected_provider }}" selected>{{ selected_provider|title }}</option>
-                                        {% endif %}
-                                        {% for p in providers.keys() %}
-                                        {% set p_info = providers[p] %}
-                                        {% set suffix = "" %}
-                                        {% if p_info and ((p_info.get('enabled') is not true) or (p_info.get('has_api_key') is not true)) %}
-                                        {% set suffix = " (nicht verfügbar)" %}
-                                        {% endif %}
-                                        <option value="{{ p }}" {% if p == selected_provider %}selected{% endif %}>{{ p|title }}{{ suffix }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <select class="form-control" id="{{ uc }}-model" name="{{ uc }}-model">
-                                        {% if selected_model %}
-                                        <option value="{{ selected_model_value }}" selected>{{ selected_model }}</option>
-                                        {% else %}
-                                        <option value="" selected>Bitte Provider wählen...</option>
-                                        {% endif %}
-                                    </select>
-                                </div>
+                    <div id="assignment-catalog-note" class="alert alert-light border py-2">Lade Zuordnungen …</div>
+
+                    {# Eine Zeile je Use-Case (dynamisch aus dem Enum). Inhalt und Status füllt static/js/llm_assignment.js #}
+                    {% for uc in all_use_cases %}
+                    <div class="uc-row border rounded p-3 mb-3" data-use-case="{{ uc }}">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <strong>{{ (use_case_labels[uc] if use_case_labels and uc in use_case_labels else (uc|replace('_',' ')|title)) }}</strong>
+                            <span class="uc-current text-muted small">…</span>
+                        </div>
+                        <div class="row g-2 mt-1">
+                            <div class="col-md-3">
+                                <select class="form-select uc-provider" id="{{ uc }}-provider" aria-label="Anbieter">
+                                    {% for p in providers.keys() %}
+                                    {% set p_info = providers[p] %}
+                                    {% set suffix = "" %}
+                                    {% if p_info and ((p_info.get('enabled') is not true) or (p_info.get('has_api_key') is not true)) %}
+                                    {% set suffix = " (nicht verfügbar)" %}
+                                    {% endif %}
+                                    <option value="{{ p }}">{{ p|title }}{{ suffix }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6 position-relative">
+                                <input type="search" class="form-control uc-search" id="{{ uc }}-search" placeholder="Neues Modell suchen …" autocomplete="off" disabled>
+                                <div class="list-group uc-hits position-absolute shadow" style="z-index: 20; max-height: 340px; overflow-y: auto; left: 0.25rem; right: 0.25rem;"></div>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="button" class="btn btn-primary w-100 text-nowrap uc-assign" disabled>Prüfen und zuordnen</button>
                             </div>
                         </div>
-                        {% endfor %}
-                        
-                        <button type="submit" class="btn btn-primary">Konfiguration speichern</button>
-                        <button type="button" class="btn btn-secondary ms-2" id="test-config-btn">Konfiguration testen</button>
-                    </form>
+                        <div class="small text-muted mt-2 uc-hint"></div>
+                        <div class="mt-2 uc-result"></div>
+                    </div>
+                    {% endfor %}
                 </div>
             </div>
         </div>
@@ -348,242 +332,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-// ========== Use-Case-Konfiguration (bestehende Funktionen) ==========
-// Dynamisch aus dem Backend injiziert, damit neue Use-Cases automatisch erscheinen.
-const useCases = {{ all_use_cases | tojson }};
-
-useCases.forEach(useCase => {
-    const providerSelect = document.getElementById(`${useCase}-provider`);
-    const modelSelect = document.getElementById(`${useCase}-model`);
-    
-    if (providerSelect && modelSelect) {
-        const savedModel = modelSelect.value;
-        const currentProvider = providerSelect.value;
-        if (currentProvider) {
-            loadModelsForUseCase(useCase, currentProvider, modelSelect, savedModel);
-        }
-        
-        providerSelect.addEventListener('change', function() {
-            loadModelsForUseCase(useCase, this.value, modelSelect);
-        });
-    }
-});
-
-// Form Submit Handler
-const form = document.getElementById('llm-config-form');
-if (form) {
-    form.addEventListener('submit', function(e) {
-        e.preventDefault();
-        saveConfig();
-    });
-}
-
-// Test Button Handler
-const testBtn = document.getElementById('test-config-btn');
-if (testBtn) {
-    testBtn.addEventListener('click', function() {
-        testConfig();
-    });
-}
-
-function reloadAllUseCaseDropdowns() {
-    useCases.forEach(useCase => {
-        const providerSelect = document.getElementById(`${useCase}-provider`);
-        const modelSelect = document.getElementById(`${useCase}-model`);
-        
-        if (providerSelect && modelSelect) {
-            const currentProvider = providerSelect.value;
-            const savedModel = modelSelect.value;
-            
-            if (currentProvider) {
-                loadModelsForUseCase(useCase, currentProvider, modelSelect, savedModel);
-            }
-        }
-    });
-}
-
-function loadModelsForUseCase(useCase, provider, modelSelect, savedModel = null) {
-    if (!provider) {
-        console.warn(`Kein Provider für Use-Case ${useCase} ausgewählt`);
-        return;
-    }
-    
-    modelSelect.disabled = true;
-    const originalValue = modelSelect.value;
-    modelSelect.innerHTML = '<option>Lade Modelle...</option>';
-    
-    fetch(`/llm-config/api/models?provider=${encodeURIComponent(provider)}&use_case=${encodeURIComponent(useCase)}`)
-        .then(response => {
-            if (!response.ok) {
-                return response.json().then(err => {
-                    throw new Error(err.message || `HTTP ${response.status}`);
-                });
-            }
-            return response.json();
-        })
-        .then(data => {
-            if (data.status === 'success' && Array.isArray(data.data)) {
-                const currentValue = savedModel || originalValue;
-                modelSelect.innerHTML = '';
-                
-                data.data.forEach(model => {
-                    // Handle both string and object formats
-                    const modelId = typeof model === 'string' ? model : (model.model_id || model._id || model.model_name);
-                    const modelName = typeof model === 'string' ? model : (model.model_name || modelId);
-                    
-                    const option = document.createElement('option');
-                    option.value = modelId;
-                    // Wichtig: im Dropdown zeigen wir bewusst die vollständige model_id an,
-                    // damit klar ist, welcher Wert später in MongoDB validiert wird.
-                    // (OpenRouter: model_name kann selbst "/" enthalten, z.B. "google/gemini-2.5-flash")
-                    option.textContent = modelId;
-                    if (modelId === currentValue) {
-                        option.selected = true;
-                    }
-                    modelSelect.appendChild(option);
-                });
-                
-                // Check if currentValue is in the list
-                const modelIds = data.data.map(m => typeof m === 'string' ? m : (m.model_id || m._id || m.model_name));
-                if (currentValue && !modelIds.includes(currentValue)) {
-                    const option = document.createElement('option');
-                    option.value = currentValue;
-                    option.textContent = `${currentValue} (nicht verfügbar)`;
-                    option.selected = true;
-                    option.disabled = true;
-                    modelSelect.insertBefore(option, modelSelect.firstChild);
-                }
-                
-                if (modelSelect.selectedIndex === -1 && data.data.length > 0) {
-                    modelSelect.selectedIndex = 0;
-                }
-            } else {
-                console.error('Ungültige Antwort beim Laden der Modelle:', data);
-                modelSelect.innerHTML = '<option>Fehler beim Laden</option>';
-            }
-        })
-        .catch(error => {
-            console.error('Fehler beim Laden der Modelle:', error);
-            modelSelect.innerHTML = `<option>Fehler: ${error.message}</option>`;
-        })
-        .finally(() => {
-            modelSelect.disabled = false;
-        });
-}
-
-function saveConfig() {
-    const config = {};
-    
-    useCases.forEach(useCase => {
-        const providerSelect = document.getElementById(`${useCase}-provider`);
-        const modelSelect = document.getElementById(`${useCase}-model`);
-        
-        if (providerSelect && modelSelect) {
-            const provider = providerSelect.value;
-            const modelValue = modelSelect.value; // in der UI idealerweise immer model_id
-            
-            if (provider && modelValue) {
-                // Robust: Model-Namen können selbst "/" enthalten (OpenRouter: "google/gemini-...").
-                // Daher reicht "includes('/')" NICHT aus. Vollständige model_id erkennen wir daran,
-                // dass sie mit "{provider}/" beginnt.
-                const modelId = modelValue.startsWith(`${provider}/`)
-                    ? modelValue
-                    : `${provider}/${modelValue}`;
-
-                // Für Anzeige/Debug: reiner Modellname ohne Provider-Präfix
-                const modelName = modelId.startsWith(`${provider}/`)
-                    ? modelId.slice(provider.length + 1)
-                    : modelValue;
-                
-                config[useCase] = {
-                    provider: provider,
-                    model: modelName,
-                    model_id: modelId
-                };
-            }
-        }
-    });
-    
-    const submitBtn = document.querySelector('#llm-config-form button[type="submit"]');
-    const originalText = submitBtn.textContent;
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Speichere...';
-    
-    // Speichere jeden Use-Case einzeln in MongoDB
-    const savePromises = Object.entries(config).map(([useCase, useCaseData]) => {
-        const modelId = useCaseData.model_id;
-        
-        return fetch(`/llm-config/api/use-cases/${useCase}/current-model`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model_id: modelId
-            })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.status !== 'success') {
-                throw new Error(`Fehler bei ${useCase}: ${data.message || 'Unbekannter Fehler'}`);
-            }
-            return data;
-        });
-    });
-    
-    Promise.all(savePromises)
-    .then(() => {
-        alert('Konfiguration erfolgreich gespeichert!');
-        window.location.reload();
-    })
-    .catch(error => {
-        console.error('Fehler beim Speichern:', error);
-        alert(`Fehler beim Speichern: ${error.message || 'Unbekannter Fehler'}`);
-    })
-    .finally(() => {
-        submitBtn.disabled = false;
-        submitBtn.textContent = originalText;
-    });
-}
-
-function testConfig() {
-    const testBtn = document.getElementById('test-config-btn');
-    const originalText = testBtn.textContent;
-    testBtn.disabled = true;
-    testBtn.textContent = 'Teste...';
-    
-    fetch('/llm-config/api/test', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({})
-    })
-    .then(response => response.json())
-    .then(data => {
-        let message = 'Testergebnisse:\n\n';
-        
-        if (data.results && data.results.length > 0) {
-            data.results.forEach(result => {
-                const icon = result.status === 'success' ? '✓' : 
-                           result.status === 'warning' ? '⚠' : '✗';
-                message += `${icon} ${result.use_case}: ${result.message}\n`;
-            });
-        } else {
-            message = data.message || 'Keine Testergebnisse';
-        }
-        
-        alert(message);
-    })
-    .catch(error => {
-        console.error('Fehler beim Testen:', error);
-        alert('Fehler beim Testen der Konfiguration');
-    })
-    .finally(() => {
-        testBtn.disabled = false;
-        testBtn.textContent = originalText;
-    });
-}
+// ========== Use-Case-Konfiguration ==========
+// Suchen, prüfen und zuordnen liegt in static/js/llm_assignment.js (unten eingebunden).
+// reloadAllUseCaseDropdowns() wird dort bereitgestellt.
 
 // ========== Available LLMs Management ==========
 function loadModels() {
@@ -2354,6 +2105,8 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 </script>
+<script>window.LLM_ASSIGNMENT = { defaults: {{ use_case_defaults | tojson }} };</script>
+<script src="{{ url_for('static', filename='js/llm_assignment.js') }}"></script>
 
 <style>
 .json-viewer-container {
