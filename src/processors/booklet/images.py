@@ -14,6 +14,7 @@ add a watermark.
 - load_image(): PIL.Image.Image - RGB image, EXIF-rotated
 - CropResult: Dataclass - cropped image, crop box, effective dpi, source size
 - crop_to_frame(): CropResult - crop around the focus point, downscale to PHOTO_PX
+- portrait_square(): PIL.Image.Image - square grayscale portrait for the caretaker row
 
 @usedIn
 - src.processors.booklet_processor
@@ -35,7 +36,7 @@ from src.utils import ssrf
 from PIL import Image, ImageOps
 
 from src.core.exceptions import ProcessingError
-from src.processors.booklet.tokens import MM_PER_INCH, PHOTO_ASPECT, PHOTO_MM, PHOTO_PX
+from src.processors.booklet.tokens import CONTRAST, MM_PER_INCH, PHOTO_ASPECT, PHOTO_MM, PHOTO_PX, PORTRAIT_PX
 
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -135,4 +136,28 @@ def crop_to_frame(
     )
 
 
-__all__ = ["load_image", "crop_to_frame", "CropResult", "PHOTO_ASPECT"]
+def portrait_square(image: Image.Image, size: int = PORTRAIT_PX, focus_y: float = 40.0) -> Image.Image:
+    """
+    Quadratischer Ausschnitt für ein rundes Porträt, in Graustufen wie auf der Website.
+
+    Hochformat: Fenster etwas über der Mitte (focus_y), weil Gesichter meist oben sitzen.
+    Die Rundung macht das Template; hier entsteht nur das Quadrat. Nie vergrößern.
+    """
+    width, height = image.size
+    if width <= 0 or height <= 0:
+        raise ProcessingError("Bild hat keine Fläche")
+    side = min(width, height)
+    x0 = (width - side) // 2
+    y0 = _clamp(int(round(height * (focus_y / 100.0) - side / 2)), 0, height - side)
+    square = image.crop((x0, y0, x0 + side, y0 + side))
+    if side > size:
+        square = square.resize((size, size), Image.Resampling.LANCZOS)
+    gray = ImageOps.grayscale(square)
+    gray = ImageOps.autocontrast(gray, cutoff=1)
+    if CONTRAST != 1.0:
+        from PIL import ImageEnhance
+        gray = ImageEnhance.Contrast(gray).enhance(CONTRAST)
+    return gray.convert("RGB")
+
+
+__all__ = ["load_image", "crop_to_frame", "portrait_square", "CropResult", "PHOTO_ASPECT"]

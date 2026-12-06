@@ -23,8 +23,8 @@ Features:
 @exports
 - PAGE_TYPES: Tuple - Allowed page types
 - BOOKLET_PARAMETERS_SCHEMA: Dict - JSON schema of the job parameters
-- BookletFocus, BookletOrganization, BookletPage, BookletRequest: Dataclasses
-- BookletImageReport, BookletResult: Dataclasses
+- BookletFocus, BookletOrganization, BookletCaretaker, BookletPage, BookletRequest: Dataclasses
+- BookletImageReport, BookletPortraitReport, BookletResult: Dataclasses
 
 @usedIn
 - src.processors.booklet_processor: Uses BookletRequest and produces BookletResult
@@ -71,6 +71,7 @@ BOOKLET_PARAMETERS_SCHEMA: Dict[str, Any] = {
                     "title": {"type": "string"},
                     "subtitle": {"type": "string"},
                     "heading": {"type": "string"},
+                    "kicker": {"type": "string"},
                     "theme": {"type": "string"},
                     "text": {"type": "string"},
                     "markdown": {"type": "string"},
@@ -91,6 +92,18 @@ BOOKLET_PARAMETERS_SCHEMA: Dict[str, Any] = {
                         },
                     },
                     "template": {"type": "string"},
+                    "caretakers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["initials"],
+                            "properties": {
+                                "initials": {"type": "string", "maxLength": 3},
+                                "name": {"type": ["string", "null"]},
+                                "image_url": {"type": ["string", "null"]},
+                            },
+                        },
+                    },
                 },
             },
         },
@@ -148,6 +161,25 @@ class BookletOrganization:
 
 
 @dataclass
+class BookletCaretaker:
+    """Kümmerer:in auf der Projektseite. Ohne Bild erscheinen die Initialen."""
+    initials: str
+    name: Optional[str] = None
+    image_url: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "BookletCaretaker":
+        return cls(
+            initials=str(data.get("initials") or "").strip()[:3],
+            name=data.get("name") or None,
+            image_url=data.get("image_url") or None,
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class BookletPage:
     """Eine Seite des Hefts. Welche Felder gelten, hängt vom Typ ab."""
     type: str
@@ -155,6 +187,7 @@ class BookletPage:
     title: Optional[str] = None
     subtitle: Optional[str] = None
     heading: Optional[str] = None
+    kicker: Optional[str] = None
     theme: Optional[str] = None
     text: Optional[str] = None
     markdown: Optional[str] = None
@@ -163,10 +196,13 @@ class BookletPage:
     qr_url: Optional[str] = None
     organization: Optional[BookletOrganization] = None
     template: Optional[str] = None
+    caretakers: List[BookletCaretaker] = field(default_factory=list)
 
     @property
     def has_image_slot(self) -> bool:
-        """Umschlag und Projektseite tragen ein Foto."""
+        """Umschlag und Projektseite tragen ein Foto, Textseiten nur, wenn ein Hintergrundbild kommt."""
+        if self.type == "text":
+            return bool(self.image_url)
         return self.type in ("cover", "project")
 
     @classmethod
@@ -178,6 +214,7 @@ class BookletPage:
             title=data.get("title"),
             subtitle=data.get("subtitle"),
             heading=data.get("heading"),
+            kicker=data.get("kicker"),
             theme=data.get("theme"),
             text=data.get("text"),
             markdown=data.get("markdown"),
@@ -186,6 +223,10 @@ class BookletPage:
             qr_url=data.get("qr_url") or None,
             organization=BookletOrganization.from_dict(data.get("organization")),
             template=data.get("template"),
+            caretakers=[
+                c for c in (BookletCaretaker.from_dict(raw) for raw in (data.get("caretakers") or []) if isinstance(raw, dict))
+                if c.initials or c.image_url
+            ],
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -195,6 +236,7 @@ class BookletPage:
             "title": self.title,
             "subtitle": self.subtitle,
             "heading": self.heading,
+            "kicker": self.kicker,
             "theme": self.theme,
             "text": self.text,
             "markdown": self.markdown,
@@ -203,6 +245,7 @@ class BookletPage:
             "qr_url": self.qr_url,
             "organization": self.organization.to_dict() if self.organization else None,
             "template": self.template,
+            "caretakers": [c.to_dict() for c in self.caretakers],
         }
         return result
 
@@ -264,6 +307,19 @@ class BookletImageReport:
 
 
 @dataclass
+class BookletPortraitReport:
+    """Aufbereitetes Kümmerer-Porträt; ohne Datei erscheinen die Initialen."""
+    page_id: str
+    index: int
+    status: str  # ready | missing | error
+    file: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class BookletResult:
     """Ergebnis eines Booklet-Jobs. Stufe `images` nach der Bildaufbereitung, `pdf` nach dem Rendern."""
     stage: str
@@ -276,6 +332,7 @@ class BookletResult:
     assets: List[str] = field(default_factory=list)
     # Prüfbericht des PDF (Seitenzahl, Maße, Schriften, Bild-ppi), gesetzt in Stufe pdf
     pdf: Optional[Dict[str, Any]] = None
+    portraits: List[BookletPortraitReport] = field(default_factory=list)
 
     @property
     def summary(self) -> Dict[str, int]:
@@ -292,6 +349,7 @@ class BookletResult:
             "title": self.title,
             "page_count": self.page_count,
             "images": [r.to_dict() for r in self.images],
+            "portraits": [r.to_dict() for r in self.portraits],
             "summary": self.summary,
             "pdf_file": self.pdf_file,
             "pdf": self.pdf,

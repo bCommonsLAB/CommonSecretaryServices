@@ -1,0 +1,14 @@
+{# Textseite mit Hintergrundbild: Foto randlos im Marken-Duoton, helles Textfeld unten im Satzspiegel.
+   Ohne Bild trägt die dunkle Themenfarbe die Seite. Genutzt von intro.html (Einladung) und outro.html (Mitmachen). #}
+{% if page.image %}<img class="backdrop" src="{{ page.image }}" alt="">{% else %}<div class="bleed plate-dark"></div>{% endif %}
+<div class="backdrop-panel">
+  {% if page.kicker %}<div class="kicker">{{ page.kicker }}</div>{% endif %}
+  {% if page.heading %}<h1 class="backdrop-heading">{{ page.heading }}</h1>{% endif %}
+  {% if page.body_html %}<div class="body">{{ page.body_html }}</div>{% endif %}
+  {% if page.qr_svg %}
+  <div class="panel-foot">
+    <span class="panel-foot-label">{{ page.qr_label }}</span>
+    <div class="qr">{{ page.qr_svg }}</div>
+  </div>
+  {% endif %}
+</div>

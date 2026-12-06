@@ -43,16 +43,25 @@ from src.core.models.base import ProcessInfo
 from src.core.models.booklet import (
     BookletImageReport,
     BookletPage,
+    BookletPortraitReport,
     BookletRequest,
     BookletResult,
 )
 from src.core.resource_tracking import ResourceCalculator
 from src.processors.base_processor import BaseProcessor
 from src.processors.booklet.duotone import apply_theme_duotone
-from src.processors.booklet.images import crop_to_frame, load_image
-from src.processors.booklet.tokens import DPI_BORDERLINE, JPEG_QUALITY, Theme, photo_frame_for, readiness, resolve_theme
+from src.processors.booklet.images import crop_to_frame, load_image, portrait_square
+from src.processors.booklet.tokens import (
+    DPI_BORDERLINE,
+    JPEG_QUALITY,
+    MAX_PORTRAITS,
+    Theme,
+    photo_frame_for,
+    readiness,
+    resolve_theme,
+)
 from src.processors.booklet.watermark import add_too_small_band, placeholder_image
-from src.processors.booklet.render import PDF_FILENAME, BookletRenderer
+from src.processors.booklet.render import MAIL_PDF_FILENAME, PDF_FILENAME, BookletRenderer
 
 
 ProgressCallback = Callable[[int, str], None]
@@ -133,6 +142,16 @@ class BookletProcessor(BaseProcessor[BookletResult]):
                 percent = 10 + int(80 * (index + 1) / total)
                 progress(percent, f"Bild {index + 1} von {total}: {page.id} ({report.status})")
 
+        portraits: list[BookletPortraitReport] = []
+        for page in request.pages:
+            if page.type != "project":
+                continue
+            for index, caretaker in enumerate(page.caretakers[:MAX_PORTRAITS]):
+                portrait = self._prepare_portrait(page.id, index, caretaker.image_url, images_dir)
+                portraits.append(portrait)
+                if portrait.file:
+                    assets.append(f"{IMAGES_SUBDIR}/{portrait.file}")
+
         result = BookletResult(
             stage="images",
             work_dir=str(target_dir),
@@ -141,6 +160,7 @@ class BookletProcessor(BaseProcessor[BookletResult]):
             page_count=len(request.pages),
             images=reports,
             assets=assets,
+            portraits=portraits,
         )
 
         report_path = target_dir / REPORT_FILENAME
@@ -178,8 +198,9 @@ class BookletProcessor(BaseProcessor[BookletResult]):
         images.stage = "pdf"
         images.pdf_file = PDF_FILENAME
         images.pdf = report
-        if PDF_FILENAME not in images.assets:
-            images.assets.append(PDF_FILENAME)
+        for filename in (PDF_FILENAME, MAIL_PDF_FILENAME):
+            if (work_dir / filename).is_file() and filename not in images.assets:
+                images.assets.append(filename)
 
         report_path = work_dir / REPORT_FILENAME
         report_path.write_text(json.dumps(images.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -202,6 +223,27 @@ class BookletProcessor(BaseProcessor[BookletResult]):
         """Beide Stufen: Bilder aufbereiten, dann PDF setzen."""
         images = self.prepare_images(request, work_dir=work_dir, progress=progress)
         return self.render_pdf(request, images, progress=progress)
+
+    def _prepare_portrait(
+        self, page_id: str, index: int, image_url: Optional[str], images_dir: Path
+    ) -> BookletPortraitReport:
+        """Rundes Porträt einer Kümmerer:in. Fehlt das Bild oder lädt es nicht, bleiben die Initialen."""
+        report = BookletPortraitReport(page_id=page_id, index=index, status="missing")
+        if not image_url:
+            return report
+        try:
+            source = load_image(image_url)
+            square = portrait_square(source)
+        except ProcessingError as e:
+            self.logger.warning("Kümmerer-Porträt konnte nicht geladen werden", page_id=page_id, index=index, error=str(e))
+            report.status = "error"
+            report.warnings.append(f"Porträt konnte nicht geladen werden, Initialen gesetzt: {e}")
+            return report
+        filename = f"{page_id}-portrait-{index + 1}.jpg"
+        square.save(images_dir / filename, "JPEG", quality=JPEG_QUALITY, optimize=True)
+        report.status = "ready"
+        report.file = filename
+        return report
 
     def _prepare_page_image(self, page: BookletPage, images_dir: Path) -> BookletImageReport:
         theme: Theme = resolve_theme(page.theme)

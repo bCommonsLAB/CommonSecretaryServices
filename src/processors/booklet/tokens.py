@@ -19,7 +19,7 @@ that is 1488 x 685 px.
 - THEMES: Dict[str, Theme] - all themes by key
 - resolve_theme(): Theme - theme by key, label or bwiki enum value, default `marke`
 - hex_to_rgb(): Tuple[int, int, int]
-- PAGE_MM, BLEED_MM, PHOTO_MM, PHOTO_PX, DPI_READY, DPI_BORDERLINE, CONTRAST, JPEG_QUALITY
+- PAGE_MM, BLEED_MM, PHOTO_MM, PHOTO_PX, BACKDROP_MM, BACKDROP_PX, PORTRAIT_MM, PORTRAIT_PX, MAX_PORTRAITS, DPI_READY, DPI_BORDERLINE, CONTRAST, JPEG_QUALITY
 
 @usedIn
 - src.processors.booklet.duotone
@@ -56,10 +56,25 @@ COVER_PHOTO_PX: Tuple[int, int] = (
 )
 
 
+# Textseiten mit Hintergrundbild (Einladung, Mitmachen): ganze Seite samt Beschnitt
+BACKDROP_MM: Tuple[int, int] = (PAGE_MM[0] + 2 * BLEED_MM, PAGE_MM[1] + 2 * BLEED_MM)  # 126 x 126
+BACKDROP_PX: Tuple[int, int] = (
+    int(round(BACKDROP_MM[0] / MM_PER_INCH * DPI_READY)),  # 1488
+    int(round(BACKDROP_MM[1] / MM_PER_INCH * DPI_READY)),  # 1488
+)
+
+# Kümmerer-Porträts auf der Projektseite: rund, 14 mm, Graustufen wie auf der Website
+PORTRAIT_MM: int = 14
+PORTRAIT_PX: int = int(round(PORTRAIT_MM / MM_PER_INCH * DPI_READY))  # 165
+MAX_PORTRAITS: int = 3
+
+
 def photo_frame_for(page_type: str) -> Tuple[Tuple[int, int], Tuple[int, int]]:
     """(Rahmen in mm, Rahmen in px bei 300 dpi) je Seitentyp. Umschlag ist höher als die Projektseite."""
     if page_type == "cover":
         return COVER_PHOTO_MM, COVER_PHOTO_PX
+    if page_type == "text":
+        return BACKDROP_MM, BACKDROP_PX
     return PHOTO_MM, PHOTO_PX
 
 # ---------------------------------------------------------------- Bildlook
