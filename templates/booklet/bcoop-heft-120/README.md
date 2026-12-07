@@ -8,9 +8,10 @@ Gerendert von `src/processors/booklet/render.py` mit WeasyPrint.
 | `base.html` | Rahmen, erzeugt je Thema die CSS-Klassen aus `tokens.py` |
 | `print.css` | Maße, Schrift, Layout aller Seitentypen |
 | `cover.html` | Umschlag |
-| `text/default.html`, `text/intro.html`, `text/outro.html`, `text/impressum.html` | Textseiten |
+| `text/default.html`, `text/impressum.html` | Textseiten |
+| `text/intro.html`, `text/outro.html`, `text/_backdrop.html` | Einladung und Mitmachen: Hintergrundbild randlos im Marken-Duoton (`image_url`, 126 × 126 mm), helles Textfeld mit `kicker`, Überschrift, Markdown und QR |
 | `divider.html` | Zwischenblatt |
-| `project.html` | Projektseite nach der Figma-Schablone |
+| `project.html` | Projektseite nach der Figma-Schablone, mit Kümmerer-Porträts (`caretakers`, 14 mm, Graustufen, bis drei plus Zähler) auf der Kante zwischen Foto und Balken |
 | `blank.html` | Leerseite |
 | `back.html` | Rückseite |
 | `fonts/` | Jost Regular und Bold, SIL Open Font License (`OFL.txt`), Platzhalter für Ageo |

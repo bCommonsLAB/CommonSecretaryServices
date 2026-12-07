@@ -7,7 +7,9 @@ reports of stage "images", builds one HTML document with one <section> per
 page, pads the page count to a multiple of four with blank pages (inserted
 before the back matter), renders it with WeasyPrint and finishes the PDF with
 PyMuPDF: metadata plus a check report with page size, trim box, embedded fonts
-and the effective ppi of every image.
+and the effective ppi of every image. Beside the print file it writes
+heft-mail.pdf: cut to the trim box, images reduced to half (150 ppi), small
+enough to send by email.
 
 WeasyPrint is imported lazily inside render(), so the module (and the API)
 loads even where Pango is missing; the job then fails with a clear message.
@@ -16,6 +18,7 @@ loads even where Pango is missing; the job then fails with a clear message.
 
 @exports
 - BookletRenderer: Class - template rendering and PDF finishing
+- make_mail_copy(): Dict - small email version of the finished PDF
 - pad_to_multiple_of_four(): List - inserts blank pages before the back matter
 - TEMPLATES_ROOT: Path - templates/booklet in the repository
 
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional
 
 import fitz  # PyMuPDF
@@ -41,11 +45,17 @@ from markupsafe import Markup
 
 from src.core.exceptions import ProcessingError
 from src.core.models.booklet import DEFAULT_TEMPLATE, BookletPage, BookletRequest, BookletResult
-from src.processors.booklet.tokens import THEMES, hex_to_rgb, resolve_theme
+from src.processors.booklet.tokens import MAX_PORTRAITS, PORTRAIT_MM, THEMES, hex_to_rgb, resolve_theme
 
 TEMPLATES_ROOT: Path = Path(__file__).resolve().parents[3] / "templates" / "booklet"
 PDF_FILENAME = "heft.pdf"
 RAW_PDF_FILENAME = "heft-weasyprint.pdf"
+MAIL_PDF_FILENAME = "heft-mail.pdf"
+# Fassung zum Versenden: ohne Beschnitt, Bilder über MAIL_DPI_THRESHOLD auf MAIL_DPI verkleinert.
+# MuPDF verkleinert in ganzen Schritten: Ziel 140 macht aus 300 ppi im Druck 150 ppi in der Mail-Fassung.
+MAIL_DPI = 140
+MAIL_DPI_THRESHOLD = 200
+MAIL_JPEG_QUALITY = 70
 TEXT_MAX_CHARS = 400
 MM_PER_PT = 25.4 / 72.0
 
@@ -55,6 +65,18 @@ CONTENT_TYPES = ("cover", "divider", "project")
 # Schreibweisen, unter denen die Standardmarke ankommt; dafür liegt das Logo im Template
 BRAND_NAMES = ("b*coop", "bcoop", "b-coop", "b coop")
 BRAND_LOGO_FILE = "assets/bcoop-logo.svg"
+
+# Porträt-Reihe auf der Projektseite (Figma „Heft · 120 × 120 mm“): 14 mm, Überlappung wie auf der Website
+PORTRAIT_OVERLAP_MM = 3.5
+PORTRAIT_GAP_MM = 3.0
+
+
+def portrait_row_width_mm(count: int) -> float:
+    """Breite der Porträt-Reihe inklusive Zähler; der Themenbegriff rückt um diesen Wert ein."""
+    if count <= 0:
+        return 0.0
+    slots = min(count, MAX_PORTRAITS) + (1 if count > MAX_PORTRAITS else 0)
+    return slots * PORTRAIT_MM - (slots - 1) * PORTRAIT_OVERLAP_MM
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
@@ -142,6 +164,7 @@ class BookletRenderer:
     def build_pages(self, request: BookletRequest, images: BookletResult) -> List[Dict[str, Any]]:
         """Seitenkontexte für das Template, inklusive Auffüllen auf ein Vielfaches von 4."""
         files_by_page = {report.page_id: report.file for report in images.images if report.file}
+        portrait_files = {(r.page_id, r.index): r.file for r in images.portraits if r.file}
         brand_logo = self._brand_logo()
         contexts: List[Dict[str, Any]] = []
         for page in request.pages:
@@ -153,6 +176,18 @@ class BookletRenderer:
             is_brand = bool(organization and organization.strip().lower() in BRAND_NAMES)
             # Projektseiten der Standardmarke und der Umschlag tragen das Logo statt Text
             show_logo = brand_logo is not None and (is_brand or page.type == "cover")
+            caretakers = []
+            if page.type == "project":
+                for index, person in enumerate(page.caretakers[:MAX_PORTRAITS]):
+                    portrait = portrait_files.get((page.id, index))
+                    caretakers.append({
+                        "initials": person.initials,
+                        "name": person.name,
+                        "image": f"images/{portrait}" if portrait else None,
+                        "left_mm": index * (PORTRAIT_MM - PORTRAIT_OVERLAP_MM),
+                    })
+            caretakers_more = max(0, len(page.caretakers) - MAX_PORTRAITS) if page.type == "project" else 0
+            row_mm = portrait_row_width_mm(len(page.caretakers)) if page.type == "project" else 0.0
             contexts.append({
                 "type": page.type,
                 "id": page.id,
@@ -162,6 +197,7 @@ class BookletRenderer:
                 "title": page.title,
                 "subtitle": page.subtitle,
                 "heading": page.heading,
+                "kicker": page.kicker,
                 "text": text,
                 "text_length": len(text) if text else 0,
                 "text_max_chars": TEXT_MAX_CHARS,
@@ -169,8 +205,14 @@ class BookletRenderer:
                 "body_html": _markdown(page.markdown),
                 "image": f"images/{image}" if image else None,
                 "qr_svg": _qr_svg(page.qr_url),
+                "qr_label": urlparse(page.qr_url).netloc if page.qr_url else None,
                 "organization": organization,
                 "brand_logo_svg": brand_logo if show_logo else None,
+                "caretakers": caretakers,
+                "caretakers_more": caretakers_more,
+                "caretakers_more_left_mm": MAX_PORTRAITS * (PORTRAIT_MM - PORTRAIT_OVERLAP_MM),
+                # Kategorie im Balken rückt hinter die Porträts; 13 mm = Satzspiegel plus Beschnitt
+                "category_left_mm": round(13 + row_mm + PORTRAIT_GAP_MM, 2) if row_mm else None,
             })
         return pad_to_multiple_of_four(contexts)
 
@@ -211,6 +253,7 @@ class BookletRenderer:
             raw_path.unlink()
         except OSError:
             pass
+        report["mail"] = make_mail_copy(work_dir / PDF_FILENAME, work_dir / MAIL_PDF_FILENAME)
         return report
 
     @staticmethod
@@ -279,9 +322,47 @@ class BookletRenderer:
         }
 
 
+def make_mail_copy(print_path: Path, out_path: Path) -> Dict[str, Any]:
+    """
+    Kleine Fassung zum Versenden: Seiten auf das Endformat (TrimBox) zugeschnitten,
+    Bilder auf etwa MAIL_DPI verkleinert und als JPEG neu komprimiert. Nicht für den Druck.
+    """
+    doc = fitz.open(str(print_path))
+    try:
+        for page in doc:
+            trim = page.trimbox
+            if trim.width > 0 and trim.height > 0 and trim != page.mediabox:
+                page.set_cropbox(trim)
+        doc.rewrite_images(
+            dpi_threshold=MAIL_DPI_THRESHOLD,
+            dpi_target=MAIL_DPI,
+            quality=MAIL_JPEG_QUALITY,
+            lossless=True,
+            lossy=True,
+        )
+        doc.save(str(out_path), garbage=4, deflate=True, clean=True)
+    finally:
+        doc.close()
+    return {
+        "file": out_path.name,
+        "bytes": out_path.stat().st_size,
+        "ppi_target": MAIL_DPI,
+        "print_bytes": print_path.stat().st_size,
+    }
+
+
 def deep_copy_result(result: BookletResult) -> BookletResult:
     """Kopie, damit das Rendern die Bildstufe nicht verändert."""
     return copy.deepcopy(result)
 
 
-__all__ = ["BookletRenderer", "pad_to_multiple_of_four", "TEMPLATES_ROOT", "PDF_FILENAME", "TEXT_MAX_CHARS"]
+__all__ = [
+    "BookletRenderer",
+    "make_mail_copy",
+    "pad_to_multiple_of_four",
+    "portrait_row_width_mm",
+    "TEMPLATES_ROOT",
+    "PDF_FILENAME",
+    "MAIL_PDF_FILENAME",
+    "TEXT_MAX_CHARS",
+]

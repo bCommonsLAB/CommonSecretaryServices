@@ -1,11 +1,20 @@
-{# Projektseite: Foto, Akzentlinie, Balken mit Thema und Marke, Titel mit QR, Kurztext #}
+{# Projektseite: Foto, Akzentlinie, Balken mit Thema und Marke, Kümmerer-Porträts, Titel mit QR, Kurztext #}
 {% if page.image %}<img class="photo" src="{{ page.image }}" alt="">{% else %}<div class="photo plate"></div>{% endif %}
 <div class="accent"></div>
 <div class="bar">
-  <span class="category">{{ page.theme.label }}</span>
+  <span class="category"{% if page.category_left_mm %} style="left: {{ page.category_left_mm }}mm"{% endif %}>{{ page.theme.label }}</span>
   {% if page.brand_logo_svg %}<div class="brand-logo">{{ page.brand_logo_svg }}</div>
   {% elif page.organization %}<span class="brand">{{ page.organization }}</span>{% endif %}
 </div>
+{% if page.caretakers %}
+{# Kümmerer:innen auf der Kante zwischen Foto und Balken, 10 mm vom Rand wie Titel und Text #}
+<div class="caretakers">
+  {% for person in page.caretakers %}
+  <div class="portrait" style="left: {{ person.left_mm }}mm">{% if person.image %}<img src="{{ person.image }}" alt="">{% else %}<span class="initials">{{ person.initials }}</span>{% endif %}</div>
+  {% endfor %}
+  {% if page.caretakers_more %}<div class="portrait portrait-more" style="left: {{ page.caretakers_more_left_mm }}mm"><span class="initials">+{{ page.caretakers_more }}</span></div>{% endif %}
+</div>
+{% endif %}
 <div class="content">
   <div class="head">
     <h1 class="title">{{ page.title }}</h1>

@@ -143,7 +143,8 @@ class BookletJobsEndpoint(Resource):
         "Validiert die Seitenliste gegen das Booklet-Schema und legt einen Job vom Typ `booklet` an. "
         "Der Worker bereitet die Fotos auf (Ausschnitt nach Fokuspunkt, Duoton je Thema, Wasserzeichen "
         "unter 220 dpi), füllt das Template und setzt heft.pdf (120 × 120 mm, 3 mm Beschnitt, sRGB, "
-        "Schriften eingebettet, Seitenzahl auf ein Vielfaches von 4 aufgefüllt). "
+        "Schriften eingebettet, Seitenzahl auf ein Vielfaches von 4 aufgefüllt) und daneben heft-mail.pdf "
+        "zum Versenden (ohne Beschnitt, Bilder mit 150 ppi). "
         "Status und Ergebnis: GET /api/jobs/{job_id}. Dateien: GET /api/booklet/jobs/{job_id}/assets/{datei}."
 ))
     def post(self) -> Union[Dict[str, Any], Tuple[Dict[str, Any], int]]:

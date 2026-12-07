@@ -156,6 +156,36 @@ body { margin: 0; }
   color: #b22222;
 }
 
+/* Kümmerer-Porträts: rund, 14 mm, auf der Kante zwischen Foto (bis 55 mm) und Balken
+   (55,5 bis 63,5 mm), 10 mm vom linken Rand. Graustufen und weißer Rand wie auf der Website,
+   Initialen auf hellem Grau, wenn kein Bild vorliegt oder die Zustimmung fehlt. */
+.caretakers {
+  position: absolute;
+  left: 10mm; top: 46.5mm;
+  height: 14mm;
+}
+.portrait {
+  position: absolute;
+  top: 0;
+  width: 14mm; height: 14mm;
+  box-sizing: border-box;
+  border: 0.5mm solid #ffffff;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #e9e7e2;
+  color: #77736c;
+}
+.portrait img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }
+.portrait .initials {
+  display: block;
+  line-height: 13mm;
+  text-align: center;
+  font-size: 10pt;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.portrait-more { background: #f3f2ee; }
+
 /* ---------------------------------------------------------------- Umschlag */
 .photo-cover { height: 81mm; }      /* 78 mm sichtbar + 3 mm Beschnitt; Ausschnitt kommt fertig in 126 x 81 mm */
 .cover-block {
@@ -241,4 +271,78 @@ body { margin: 0; }
   background: #ffffff;
   width: 12.75mm; height: 12.75mm;
   box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- Einladung und Mitmachen */
+.backdrop {
+  position: absolute;
+  top: -3mm; left: -3mm;
+  width: 126mm; height: 126mm;
+  object-fit: cover;
+  display: block;
+}
+/* Textfeld unten im Satzspiegel; die Höhe ergibt sich aus dem Text, das Foto bleibt oben frei */
+.backdrop-panel {
+  position: absolute;
+  left: 10mm; right: 10mm; bottom: 10mm;
+  max-height: 96mm;
+  overflow: hidden;
+  padding: 5mm 5.5mm 4.5mm 5.5mm;
+  background: rgba(255, 255, 255, 0.93);
+}
+.kicker {
+  font-size: 7pt;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #2f6f87;
+  margin-bottom: 2mm;
+}
+.backdrop-heading {
+  margin: 0 0 3mm 0;
+  font-size: 17pt;
+  line-height: 1.05;
+  font-weight: 700;
+  color: #1c2d3a;
+  hyphens: manual;
+}
+.backdrop-panel .body strong { color: #1c2d3a; }
+/* Nummerierte Wege (Markdown 1. 2. 3.) mit runden Ziffern in Logo-Blau */
+.backdrop-panel .body ol {
+  list-style: none;
+  counter-reset: weg;
+  margin: 0 0 2.2mm 0;
+  padding: 0;
+}
+.backdrop-panel .body ol li {
+  counter-increment: weg;
+  position: relative;
+  padding-left: 6.5mm;
+  margin-bottom: 1.6mm;
+}
+.backdrop-panel .body ol li::before {
+  content: counter(weg);
+  position: absolute;
+  left: 0; top: 0.2mm;
+  width: 4.4mm; height: 4.4mm;
+  border-radius: 50%;
+  background: #6eafc7;
+  color: #ffffff;
+  font-size: 7pt;
+  font-weight: 700;
+  line-height: 4.4mm;
+  text-align: center;
+}
+.panel-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 3mm;
+}
+.panel-foot-label {
+  font-size: 7.5pt;
+  font-weight: 700;
+  color: #2f6f87;
+  letter-spacing: 0.02em;
 }
