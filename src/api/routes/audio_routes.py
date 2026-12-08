@@ -433,7 +433,7 @@ class AudioProcessEndpoint(Resource):
                 logger.info(
                     "Audio-Job angenommen (Ticket)" if with_ticket else "Webhook-ACK gesendet (Audio Job enqueued)",
                     process_id=process_id,
-                    job_id_external=(job_id_form or job_id_form_early),
+                    job_id_external=fuer_log(job_id_form or job_id_form_early),
                     job_id_internal=created_job_id,
                     callback_url=callback_url,
                 )
