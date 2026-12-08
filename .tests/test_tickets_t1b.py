@@ -193,6 +193,13 @@ def test_text_route_ohne_warten_und_rueckruf(transformer: FakeDatabase) -> None:
     assert resp.status_code == 400 and _code(resp) == "TICKET_OPTION_NOT_ALLOWED"
 
 
+def test_text_route_ohne_adresse_zum_abrufen(transformer: FakeDatabase) -> None:
+    body = dict(_TEMPLATE_BODY, url="http://127.0.0.1:8080/intern")
+    resp = _post_json("/api/transformer/template", body, _ticket(pfad="/api/transformer/template"))
+    assert resp.status_code == 400 and _code(resp) == "TICKET_OPTION_NOT_ALLOWED"
+    assert _FakeTransformer.erzeugt == []
+
+
 # --- Audio und Video mit Ticket als Auftrag -------------------------------------
 
 def _post_media(path: str, name: str, **form: Any) -> Any:

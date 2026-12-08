@@ -72,7 +72,7 @@ Prüfung im Secretary (in dieser Reihenfolge):
 4. `exp + Toleranz >= jetzt` und `exp <= jetzt + Höchstdauer + Toleranz`.
 5. `pfad` nimmt Tickets an (Abschnitt 3) und ist **genau** der Pfad der Anfrage; Methode POST.
 6. `Content-Length` ist gesetzt (kein Chunked-Upload) und `<= max_bytes`.
-7. Kein `callback_url`, kein `wait_ms > 0` in Abfrage, Formular oder JSON.
+7. Kein `callback_url`, kein `wait_ms > 0`, kein `url` in Abfrage, Formular oder JSON. Mit Ticket schickt das Gerät die Datei selbst; eine Adresse zum Abrufen würde den Dienst beliebige, auch interne Adressen holen lassen.
 8. Nonce zuletzt: sie wird atomar in MongoDB (`ticket_nonces`, `_id` = Nonce, TTL bis
    `exp` + Toleranz) eingetragen; ein zweites Mal → 401. Gilt über alle Worker und Prozesse.
 
@@ -383,7 +383,7 @@ Antwortform: `{"status": "error", "error": {"code": "…", "message": "…"}}`
 | Status | Code | Bedeutung |
 |---|---|---|
 | 400 | `TICKET_MIXED_AUTH` | Ticket/Abholschlüssel zusammen mit Dienst-Schlüssel oder miteinander |
-| 400 | `TICKET_OPTION_NOT_ALLOWED` | `callback_url` oder `wait_ms` mit Ticket |
+| 400 | `TICKET_OPTION_NOT_ALLOWED` | `callback_url`, `wait_ms` oder `url` mit Ticket |
 | 401 | `TICKET_MALFORMED` | keine Form `<payload>.<signatur>`, kein base64url, kein JSON-Objekt |
 | 401 | `TICKET_SIGNATURE_INVALID` | Signatur passt nicht |
 | 401 | `TICKET_VERSION_UNKNOWN` | `v` ist nicht 1 |

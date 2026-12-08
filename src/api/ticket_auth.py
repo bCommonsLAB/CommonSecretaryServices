@@ -55,8 +55,10 @@ TICKET_ROUTES: FrozenSet[str] = frozenset({
 })
 
 # Optionen, die das Geraet mit Ticket nicht setzen darf: kein Rueckruf (das Geraet holt ab,
-# und der Dienst soll keine vom Geraet gewaehlte Adresse anrufen), kein Warten im Request.
-_FORBIDDEN_OPTIONS: Tuple[str, ...] = ("callback_url", "wait_ms")
+# und der Dienst soll keine vom Geraet gewaehlte Adresse anrufen), kein Warten im Request,
+# keine Adresse zum Abrufen (``url`` bei Vorlage, Video, Bild): Mit Ticket schickt das Geraet
+# die Datei selbst; sonst liesse es den Dienst beliebige, auch interne Adressen abrufen.
+_FORBIDDEN_OPTIONS: Tuple[str, ...] = ("callback_url", "wait_ms", "url")
 
 
 def _error(code: str, message: str, status: int) -> ResponseReturnValue:
