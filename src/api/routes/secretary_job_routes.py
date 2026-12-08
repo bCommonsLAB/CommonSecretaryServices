@@ -11,6 +11,7 @@ Main endpoints:
 - POST /api/jobs/enqueue-batch: Enqueue batch of jobs
 - GET /api/jobs/{job_id}: Retrieve job status
 - GET /api/jobs/{job_id}/stream: SSE-Stream fuer Echtzeit-Job-Updates (fuer Offline-Clients)
+- DELETE /api/jobs/{job_id}: Ticket-Job samt Eingabe, Ergebnis und Dateien loeschen (Welle T1)
 - GET /api/jobs/batch/{batch_id}: Retrieve batch status
 - GET /api/jobs/health: Health check for secretary job service
 
@@ -130,6 +131,23 @@ class SecretaryJobGetEndpoint(Resource):
             return json_response({'status': 'error', 'error': {'message': 'job not found'}}, 404)
         return json_response({'status': 'success', 'data': job.to_dict()})
 
+    def delete(self, job_id: str) -> Union[Dict[str, Any], tuple[Dict[str, Any], int]]:
+        """Loescht einen Job, den eine Ticket-Anfrage angelegt hat (Eingabe, Ergebnis, Dateien, Eintrag).
+
+        Erlaubt mit Dienst-Schluessel oder mit dem Abholschluessel genau dieses Jobs.
+        Andere Jobs: 404. Laufende Jobs: 409 (erst nach dem Ende loeschbar).
+        """
+        from src.core.models.job_models import JobStatus
+        from src.core.tickets import pickup, store as ticket_store
+
+        if ticket_store.get_job(job_id) is None:
+            return json_response({'status': 'error', 'error': {'code': 'NOT_A_TICKET_JOB', 'message': 'Nur Jobs aus Ticket-Anfragen koennen geloescht werden.'}}, 404)
+        job = get_repo().get_job(job_id)
+        if job is not None and job.status in (JobStatus.PENDING, JobStatus.PROCESSING):
+            return json_response({'status': 'error', 'error': {'code': 'JOB_STILL_RUNNING', 'message': 'Der Job laeuft noch; Loeschen erst nach dem Ende.'}}, 409)
+        pickup.purge_ticket_job(job_id, "geloescht_vom_aufrufer")
+        return json_response({'status': 'success', 'data': {'job_id': job_id, 'geloescht': True}})
+
 
 @secretary_ns.route('/batch/<string:batch_id>')  # type: ignore
 class SecretaryBatchGetEndpoint(Resource):
@@ -161,9 +179,10 @@ class SecretaryJobStreamEndpoint(Resource):
         Heartbeats halten die Verbindung durch Proxies/Firewalls offen.
         """
         from src.api.sse import job_event_stream
+        from src.api.ticket_auth import stream_hook_for_request
 
         return Response(
-            job_event_stream(job_id),
+            job_event_stream(job_id, final_hook=stream_hook_for_request()),
             mimetype='text/event-stream',
             headers={
                 'Cache-Control': 'no-cache',

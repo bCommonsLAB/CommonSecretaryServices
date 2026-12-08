@@ -231,6 +231,12 @@ class CacheableProcessor(BaseProcessor[T], Generic[T]):
         Returns:
             bool: True wenn Caching aktiviert ist, sonst False
         """
+        # Ticket mit kein_cache (Welle T1): fuer die Dauer des Auftrags weder lesen noch
+        # schreiben. Gilt fuer jede Instanz in diesem Kontext, auch verschachtelte Prozessoren.
+        from src.core.tickets.scope import cache_forbidden
+
+        if cache_forbidden():
+            return False
         return self.is_cache_enabled_flag and self.cache_collection_name is not None
         
     def generate_cache_key(self, data: str) -> str:

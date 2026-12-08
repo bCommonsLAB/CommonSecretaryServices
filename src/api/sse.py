@@ -26,7 +26,7 @@ damit Clients ein einheitliches Datenformat verarbeiten koennen.
 import json
 import time
 import logging
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Dict, Generator, Optional, Protocol
 from datetime import datetime
 
 from src.api.audio_completed_data import build_audio_completed_data
@@ -225,7 +225,22 @@ def event_type_for_status(status: JobStatus) -> str:
     return mapping.get(status, "progress")
 
 
-def job_event_stream(job_id: str) -> Generator[str, None, None]:
+class FinalEventHook(Protocol):
+    """Optionaler Haken fuer das Endereignis (completed/error), z. B. fuer Ticket-Jobs."""
+
+    def decorate(self, job: Job, event_data: Dict[str, Any]) -> None: ...
+
+    def delivered(self, job: Job) -> None: ...
+
+
+def _event_for(job: Job, final_hook: Optional[FinalEventHook]) -> Dict[str, Any]:
+    event_data = build_event_from_job(job)
+    if final_hook is not None and job.status in (JobStatus.COMPLETED, JobStatus.FAILED):
+        final_hook.decorate(job, event_data)
+    return event_data
+
+
+def job_event_stream(job_id: str, final_hook: Optional[FinalEventHook] = None) -> Generator[str, None, None]:
     """Generator fuer SSE-Events eines Jobs.
 
     Pollt MongoDB in regelmaessigen Intervallen und sendet Events
@@ -234,6 +249,7 @@ def job_event_stream(job_id: str) -> Generator[str, None, None]:
 
     Args:
         job_id: Die Job-ID fuer die Updates gestreamt werden sollen
+        final_hook: Optional; ergaenzt das Endereignis und erfaehrt, wann es gesendet wurde
 
     Yields:
         SSE-formatierte Strings
@@ -256,7 +272,7 @@ def job_event_stream(job_id: str) -> Generator[str, None, None]:
         return
 
     # Initialen Status senden
-    event_data = build_event_from_job(job)
+    event_data = _event_for(job, final_hook)
     event_type = event_type_for_status(job.status)
     yield format_sse(event_data, event=event_type)
     last_status = job.status.value
@@ -264,6 +280,8 @@ def job_event_stream(job_id: str) -> Generator[str, None, None]:
 
     # Sofort beenden wenn Job bereits fertig ist
     if job.status in (JobStatus.COMPLETED, JobStatus.FAILED):
+        if final_hook is not None:
+            final_hook.delivered(job)
         logger.info(f"SSE-Stream fuer Job {job_id}: Job bereits {job.status.value}")
         return
 
@@ -299,7 +317,7 @@ def job_event_stream(job_id: str) -> Generator[str, None, None]:
 
         # Nur senden wenn sich etwas geaendert hat
         if current_status != last_status or current_progress != last_progress_percent:
-            event_data = build_event_from_job(job)
+            event_data = _event_for(job, final_hook)
             event_type = event_type_for_status(job.status)
             yield format_sse(event_data, event=event_type)
             last_status = current_status
@@ -307,6 +325,8 @@ def job_event_stream(job_id: str) -> Generator[str, None, None]:
 
         # Stream beenden wenn Job abgeschlossen
         if job.status in (JobStatus.COMPLETED, JobStatus.FAILED):
+            if final_hook is not None:
+                final_hook.delivered(job)
             logger.info(f"SSE-Stream fuer Job {job_id} beendet: {job.status.value}")
             break
 

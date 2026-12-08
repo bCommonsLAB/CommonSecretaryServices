@@ -19,6 +19,8 @@ Regeln:
 - ALLOW_LOCALHOST_NO_AUTH=true erlaubt Anfragen, deren Gegenstelle Loopback ist.
   Host-, X-Forwarded-For- und X-Real-IP-Header werden dafuer NICHT ausgewertet;
   Forwarded-Header wirken nur ueber ProxyFix mit TRUSTED_PROXY_COUNT > 0.
+- Ticket der Web-Instanz (X-Secretary-Ticket) und Abholschluessel (X-Secretary-Job-Key)
+  fuer Geraete ohne Dienst-Schluessel: src/api/ticket_auth.py, docs/tickets-web-instanz.md.
 
 @module api.auth
 """
@@ -138,6 +140,20 @@ def check_api_request() -> Optional[ResponseReturnValue]:
     if method == "OPTIONS" or is_public_path(path):
         return None
 
+    # Ticket der Web-Instanz oder Abholschluessel eines Ticket-Jobs (Welle T1). Vor allen
+    # Ausnahmen (Localhost, Whitelist), damit ein Ticket nie an seinen Regeln vorbeikommt.
+    from src.api.ticket_auth import JOB_KEY_HEADER, TICKET_HEADER, check_ticket_or_job_key
+
+    if request.headers.get(TICKET_HEADER) is not None or request.headers.get(JOB_KEY_HEADER) is not None:
+        token = service_token()
+        if not token:
+            return _error(
+                "SERVICE_TOKEN_NOT_CONFIGURED",
+                "Der Dienst ist nicht konfiguriert: SECRETARY_SERVICE_API_KEY fehlt.",
+                503,
+            )
+        return check_ticket_or_job_key(token)
+
     remote_addr = request.remote_addr or ""
 
     if env_flag("ALLOW_LOCALHOST_NO_AUTH") and is_loopback(remote_addr):
@@ -212,6 +228,9 @@ def api_security_problems() -> List[str]:
             "SECRETARY_SERVICE_API_KEY ist nicht gesetzt. Zufallswert erzeugen, z. B. `openssl rand -hex 32`. "
             "Nur fuer lokale Entwicklung: ALLOW_INSECURE_NO_AUTH=true."
         )
+    from src.core.tickets.config import ticket_config_problems
+
+    problems.extend(ticket_config_problems())
     return problems
 
 

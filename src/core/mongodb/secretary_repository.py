@@ -92,9 +92,31 @@ class SecretaryJobRepository:
         # Eine am Job bereits gesetzte Korrelation hat Vorrang.
         if not job.correlation:
             job.correlation = correlation_from_current_request()
+        # Ticket-Anfrage (Welle T1): Regeln des Tickets an den Job binden und den
+        # Abholschluessel erzeugen, BEVOR der Worker den Job sehen kann.
+        from src.core.tickets.scope import active_scope
+
+        scope = active_scope()
+        if scope is not None:
+            from src.core.tickets import pickup, store as ticket_store
+
+            pickup.prepare_ticket_job(job, scope)
+            try:
+                self.jobs.insert_one(job.to_dict())
+            except Exception:
+                ticket_store.remove_job(job.job_id)
+                scope.created_jobs.clear()
+                raise
+            logger.info(f"Ticket-Job erstellt: {job.job_id}")
+            return job.job_id
         self.jobs.insert_one(job.to_dict())
         logger.info(f"Job erstellt: {job.job_id}")
         return job.job_id
+
+    def delete_job(self, job_id: str) -> bool:
+        """Entfernt den Job-Eintrag (fuer Ticket-Jobs nach dem Abholen, siehe core.tickets.pickup)."""
+        result = self.jobs.delete_one({"job_id": job_id})
+        return result.deleted_count > 0
 
     def update_job_status(
         self,

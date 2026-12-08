@@ -81,6 +81,7 @@ class SecretaryWorkerManager:
         self.poll_interval_sec = poll_interval_sec
         self.running_workers: Dict[str, threading.Thread] = {}
         self.stop_flag = False
+        self._last_ticket_sweep = 0.0
         self.monitor_thread = threading.Thread(target=self._monitor_jobs, daemon=True)
         logger.info(
             f"SecretaryWorkerManager init (max_workers={max_concurrent_workers}, poll={poll_interval_sec}s)"
@@ -102,6 +103,7 @@ class SecretaryWorkerManager:
     def _monitor_jobs(self) -> None:
         logger.info("Secretary-Job-Monitor gestartet")
         while not self.stop_flag:
+            self._sweep_ticket_jobs()
             try:
                 self._cleanup_workers()
                 if len(self.running_workers) < self.max_concurrent_workers:
@@ -119,6 +121,23 @@ class SecretaryWorkerManager:
                     break
                 time.sleep(1)
         logger.info("Secretary-Job-Monitor beendet")
+
+    def _sweep_ticket_jobs(self) -> None:
+        """Ticket-Jobs loeschen, die nach Ablauf der Abholfrist nicht abgeholt wurden (Welle T1)."""
+        from src.core.tickets.config import ticket_settings
+        from src.core.tickets.pickup import sweep_expired
+
+        try:
+            settings = ticket_settings()
+            now_mono = time.monotonic()
+            if now_mono - self._last_ticket_sweep < settings.sweep_interval:
+                return
+            self._last_ticket_sweep = now_mono
+            deleted = sweep_expired(datetime.now(UTC), settings.abhol_frist)
+            if deleted:
+                logger.info(f"Ticket-Jobs nach Abholfrist geloescht: {deleted}")
+        except Exception as e:
+            logger.error(f"Fehler beim Aufraeumen der Ticket-Jobs: {e}", exc_info=True)
 
     def _cleanup_workers(self) -> None:
         completed = [jid for jid, th in self.running_workers.items() if not th.is_alive()]
@@ -254,7 +273,13 @@ class SecretaryWorkerManager:
                 register_log_observer(job.job_id, observer_ref)
 
             try:
-                await handler(job, self.job_repo, self.resource_calculator)
+                # Job aus einer Ticket-Anfrage (Welle T1): kein Cache laut Ticket und eigener
+                # Arbeitsordner unter <cache>/tickets/<job_id>, auch fuer verschachtelte Prozessoren.
+                from src.core.tickets.pickup import scope_for_job
+                from src.core.tickets.scope import ticket_scope
+
+                with ticket_scope(scope_for_job(job.job_id)):
+                    await handler(job, self.job_repo, self.resource_calculator)
             finally:
                 # Observer deregistrieren
                 if observer_ref is not None:

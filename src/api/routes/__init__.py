@@ -75,6 +75,21 @@ def _check_service_token() -> ResponseReturnValue | None:
     return check_api_request()
 
 
+# Tickets der Web-Instanz (Welle T1): Abholschluessel in die Antwort, Abholstand zaehlen,
+# Arbeitsordner aufraeumen, Ticket-Bereich am Ende des Requests verlassen.
+from src.api.ticket_auth import after_ticket_request, teardown_ticket_request
+
+
+@blueprint.after_request
+def _after_ticket_request(response: Any) -> Any:
+    return after_ticket_request(response)
+
+
+@blueprint.teardown_request
+def _teardown_ticket_request(error: BaseException | None) -> None:
+    teardown_ticket_request(error)
+
+
 # SSRF-Schutz (Arbeitspaket AP-12): Callback-Adressen schon beim Annehmen der Anfrage pruefen,
 # damit ein Job mit unerlaubtem Ziel sofort mit 400 scheitert statt spaeter still beim Senden.
 # Beim Senden prueft src.utils.ssrf.post_webhook erneut.
