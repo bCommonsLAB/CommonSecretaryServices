@@ -245,7 +245,9 @@ class AudioProcessEndpoint(Resource):
             # DEBUG: Request-Headers protokollieren
             from flask import request
             logger.info(f"Request-URL: {request.url}")
-            logger.info(f"Request-Headers: {dict(request.headers)}")
+            # Zugangsdaten (Dienst-Schluessel, Ticket, Abholschluessel, Cookies) nie ins Log
+            _secret_headers = {"authorization", "x-secretary-api-key", "x-secretary-ticket", "x-secretary-job-key", "cookie"}
+            logger.info(f"Request-Headers: { {k: ('<geheim>' if k.lower() in _secret_headers else v) for k, v in request.headers.items()} }")
             logger.info(f"Request-Content-Type: {request.content_type}")
             logger.info(f"Request-Content-Length: {request.content_length}")
             

@@ -85,7 +85,11 @@ class TranslatorService:
             
         # Bei kurzen Texten können wir eine Entity-ID aus dem Text selbst erstellen
         entity_id = text[:50] if len(text) <= 50 else text[:50] + str(hash(text) % 10000)
-        
+
+        # Ticket mit kein_cache (Welle T1): keinen Übersetzungs-Cache lesen oder schreiben
+        from src.core.tickets.scope import cache_forbidden
+        use_cache = use_cache and not cache_forbidden()
+
         if use_cache:
             cached = self.repo.get_translation(
                 entity_type="text",
@@ -139,7 +143,11 @@ class TranslatorService:
             
         if not text or not text.strip():
             return text
-        
+
+        # Ticket mit kein_cache (Welle T1): keinen Übersetzungs-Cache lesen oder schreiben
+        from src.core.tickets.scope import cache_forbidden
+        use_cache = use_cache and not cache_forbidden()
+
         if use_cache:
             cached = self.repo.get_translation(
                 entity_type=entity_type,

@@ -358,7 +358,15 @@ class BaseProcessor(Generic[T]):
         app_config = Config()
         cache_base = Path(app_config.get('cache', {}).get('base_dir', './cache'))
         
-        if config and 'cache_dir' in config:
+        # Ticket-Auftrag (Welle T1): eigener Arbeitsordner unter <cache>/tickets/<id>,
+        # damit nichts mit anderen Auftraegen geteilt wird und alles gesammelt geloescht
+        # werden kann. Gilt auch fuer einen konfigurierten cache_dir.
+        from src.core.tickets.scope import workspace_root
+
+        ticket_root = workspace_root()
+        if ticket_root is not None:
+            base_cache_dir = ticket_root / processor_name.lower()
+        elif config and 'cache_dir' in config:
             # Verwende konfigurierten Pfad
             cache_path = config.get('cache_dir')
             base_cache_dir = Path(str(cache_path))
