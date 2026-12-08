@@ -135,18 +135,16 @@ class SecretaryJobGetEndpoint(Resource):
         """Loescht einen Job, den eine Ticket-Anfrage angelegt hat (Eingabe, Ergebnis, Dateien, Eintrag).
 
         Erlaubt mit Dienst-Schluessel oder mit dem Abholschluessel genau dieses Jobs.
-        Andere Jobs: 404. Laufende Jobs: 409 (erst nach dem Ende loeschbar).
+        Andere Jobs: 404. Wartende oder laufende Jobs werden zuerst abgebrochen
+        (Welle T1b, ``core.tickets.abbruch``), dann geloescht; ``abgebrochen`` sagt, ob das so war.
         """
-        from src.core.models.job_models import JobStatus
-        from src.core.tickets import pickup, store as ticket_store
+        from src.core.tickets import abbruch, pickup, store as ticket_store
 
         if ticket_store.get_job(job_id) is None:
             return json_response({'status': 'error', 'error': {'code': 'NOT_A_TICKET_JOB', 'message': 'Nur Jobs aus Ticket-Anfragen koennen geloescht werden.'}}, 404)
-        job = get_repo().get_job(job_id)
-        if job is not None and job.status in (JobStatus.PENDING, JobStatus.PROCESSING):
-            return json_response({'status': 'error', 'error': {'code': 'JOB_STILL_RUNNING', 'message': 'Der Job laeuft noch; Loeschen erst nach dem Ende.'}}, 409)
-        pickup.purge_ticket_job(job_id, "geloescht_vom_aufrufer")
-        return json_response({'status': 'success', 'data': {'job_id': job_id, 'geloescht': True}})
+        aborted = abbruch.abort_job(job_id, "vom_aufrufer")
+        pickup.purge_ticket_job(job_id, "abgebrochen_vom_aufrufer" if aborted else "geloescht_vom_aufrufer")
+        return json_response({'status': 'success', 'data': {'job_id': job_id, 'geloescht': True, 'abgebrochen': aborted}})
 
 
 @secretary_ns.route('/batch/<string:batch_id>')  # type: ignore

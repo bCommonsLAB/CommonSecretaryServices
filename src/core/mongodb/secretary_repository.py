@@ -55,6 +55,9 @@ from .connection import get_mongodb_database
 
 logger = logging.getLogger(__name__)
 
+# Markierung eines abgebrochenen Jobs (Ticket-Jobs, Welle T1b): {"grund": ..., "at": ...}
+ABORT_FIELD = "ticket_abbruch"
+
 
 class SecretaryJobRepository:
     """Repository für generische Secretary-Jobs."""
@@ -118,6 +121,37 @@ class SecretaryJobRepository:
         result = self.jobs.delete_one({"job_id": job_id})
         return result.deleted_count > 0
 
+    def abort_running_job(self, job_id: str, error: JobError, marker: Dict[str, Any]) -> bool:
+        """
+        Setzt einen wartenden oder laufenden Job auf FAILED und markiert ihn als abgebrochen
+        (Feld ``ABORT_FIELD``, Welle T1b). Atomar: nur ein Aufrufer gewinnt, auch ueber Prozesse.
+
+        Danach aendert ``update_job_status`` diesen Job nicht mehr; ein Worker, der noch
+        rechnet, ueberschreibt FAILED also weder mit Fortschritt noch mit COMPLETED.
+        Liefert False, wenn der Job schon fertig, schon abgebrochen oder unbekannt ist.
+        """
+        now = datetime.datetime.now(datetime.timezone.utc)
+        progress = JobProgress(step="error", percent=0, message=error.message)
+        update = {
+            "status": JobStatus.FAILED.value,
+            "updated_at": now,
+            "completed_at": now,
+            "error": error.to_dict(),
+            "progress": progress.to_dict(),
+            ABORT_FIELD: marker,
+        }
+        for status in (JobStatus.PENDING, JobStatus.PROCESSING):
+            result = self.jobs.update_one(
+                {"job_id": job_id, "status": status.value, ABORT_FIELD: None}, {"$set": update}
+            )
+            if result.matched_count > 0:
+                return True
+        return False
+
+    def is_aborted(self, job_id: str) -> bool:
+        doc = self.jobs.find_one({"job_id": job_id})
+        return bool(doc and doc.get(ABORT_FIELD))
+
     def update_job_status(
         self,
         job_id: str,
@@ -139,7 +173,9 @@ class SecretaryJobRepository:
             update_dict["results"] = results if isinstance(results, dict) else results.to_dict()
         if error:
             update_dict["error"] = error if isinstance(error, dict) else error.to_dict()
-        result = self.jobs.update_one({"job_id": job_id}, {"$set": update_dict})
+        # Abgebrochene Jobs (Welle T1b) bleiben FAILED: kein Fortschritt, kein Ergebnis mehr.
+        # ``ABORT_FIELD: None`` trifft auch Dokumente ohne das Feld (alle anderen Jobs).
+        result = self.jobs.update_one({"job_id": job_id, ABORT_FIELD: None}, {"$set": update_dict})
         ok = result.modified_count > 0
         if ok:
             job = self.get_job(job_id)

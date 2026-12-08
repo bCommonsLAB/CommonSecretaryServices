@@ -138,6 +138,11 @@ def mark_part_delivered(job_id: str, teil: str) -> Optional[TicketJobRecord]:
     return TicketJobRecord.from_doc(doc) if doc else None
 
 
+def all_jobs() -> Iterator[TicketJobRecord]:
+    for doc in _jobs().find({}):
+        yield TicketJobRecord.from_doc(doc)
+
+
 def jobs_to_delete() -> Iterator[TicketJobRecord]:
     for doc in _jobs().find({"loeschen_nach_abholen": True}):
         yield TicketJobRecord.from_doc(doc)
