@@ -28,6 +28,7 @@ from src.utils.safe_paths import ensure_within, safe_upload_name
 from src.core.mongodb.secretary_repository import SecretaryJobRepository
 from src.core.models.job_models import JobStatus
 from src.utils.logger import get_logger
+from src.core.tickets.log_schutz import formular_fuer_log
 
 
 logger = get_logger(process_id="office_routes", processor_name="office_routes")
@@ -50,7 +51,8 @@ def _raw_form_with_redaction() -> Dict[str, Any]:
         form_dict = {}
     if "callback_token" in form_dict:
         form_dict["callback_token"] = _mask_token(form_dict.get("callback_token"))
-    return form_dict
+    # Mit Ticket (Welle T1b) nur die Feldnamen
+    return cast(Dict[str, Any], formular_fuer_log(form_dict))
 
 
 office_process_parser = office_ns.parser()

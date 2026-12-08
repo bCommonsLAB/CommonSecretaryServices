@@ -38,7 +38,7 @@ from src.processors import cacheable_processor
 from src.processors.cacheable_processor import CacheableProcessor
 
 TICKET_ENV = ("TICKET_CLOCK_SKEW_SECONDS", "TICKET_MAX_TTL_SECONDS", "TICKET_ABHOL_FRIST_SECONDS",
-              "TICKET_SWEEP_INTERVAL_SECONDS")
+              "TICKET_SWEEP_INTERVAL_SECONDS", "TICKET_MAX_LAUFZEIT_SECONDS")
 
 
 @pytest.fixture
@@ -204,11 +204,11 @@ def test_abholschluessel_nur_fuer_den_eigenen_job(db: FakeDatabase) -> None:
 def test_loeschen_mit_abholschluessel(db: FakeDatabase) -> None:
     client = _client()
     job_id, key = _ticket_job(client, loeschen_nach_abholen=False)
-    resp = client.delete(f"/api/jobs/{job_id}", headers={JOB_KEY_HEADER: key})
-    assert resp.status_code == 409 and _code(resp) == "JOB_STILL_RUNNING"
+    # Laufende Jobs bricht DELETE seit T1b ab (siehe test_tickets_t1b.py); hier ein fertiger Job.
     _finish(job_id, JobResults(structured_data={"data": {"extracted_text": "x"}}))
     resp = client.delete(f"/api/jobs/{job_id}", headers={JOB_KEY_HEADER: key})
     assert resp.status_code == 200
+    assert resp.get_json()["data"]["abgebrochen"] is False
     assert db["jobs"].find_one({"job_id": job_id}) is None
     assert db["ticket_jobs"].docs == []
 
@@ -365,23 +365,27 @@ def test_sse_endereignis_zaehlt_als_abgeholt(db: FakeDatabase) -> None:
 
 
 def test_synchroner_auftrag_raeumt_arbeitsordner_auf(db: FakeDatabase, monkeypatch: Any, tmp_path: Path) -> None:
-    from src.api.routes import audio_routes
+    # Audio laeuft mit Ticket seit T1b als Job; Bild-OCR bleibt synchron.
+    from types import SimpleNamespace
+
+    from src.api.routes import imageocr_routes
 
     seen: Dict[str, Any] = {}
 
-    async def fake_process_file(*args: Any, **kwargs: Any) -> Dict[str, Any]:
-        root = workspace_root()
-        assert root is not None
-        (root / "audio" / "temp").mkdir(parents=True)
-        (root / "audio" / "temp" / "segment_0.txt").write_text("Inhalt", encoding="utf-8")
-        seen["root"], seen["kein_cache"], seen["use_cache"] = root, cache_forbidden(), args[5]
-        return {"status": "success", "data": {"transcription": {"text": "Inhalt"}}}
+    class _FakeOcr:
+        async def process(self, *args: Any, **kwargs: Any) -> Any:
+            root = workspace_root()
+            assert root is not None
+            (root / "imageocr" / "temp").mkdir(parents=True)
+            (root / "imageocr" / "temp" / "seite_0.txt").write_text("Inhalt", encoding="utf-8")
+            seen["root"], seen["kein_cache"] = root, cache_forbidden()
+            return SimpleNamespace(to_dict=lambda: {"status": "success", "data": {"text": "Inhalt"}})
 
-    monkeypatch.setattr(audio_routes, "process_file", fake_process_file)
+    monkeypatch.setattr(imageocr_routes, "get_imageocr_processor", lambda process_id: _FakeOcr())
     resp = _client().post(
-        "/api/audio/process",
-        data={"file": (io.BytesIO(b"RIFF...."), "probe.wav")},
-        headers={TICKET_HEADER: _ticket(pfad="/api/audio/process")},
+        "/api/imageocr/process",
+        data={"file": (io.BytesIO(b"\x89PNG...."), "probe.png")},
+        headers={TICKET_HEADER: _ticket(pfad="/api/imageocr/process")},
         content_type="multipart/form-data",
     )
     assert resp.status_code == 200, resp.get_json()

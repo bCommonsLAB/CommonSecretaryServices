@@ -1,6 +1,14 @@
-# Tickets einer Web-Instanz (Welle T1)
+# Tickets einer Web-Instanz (Wellen T1, T1b)
 
-Stand: 08.12.2026. Gegenseite in KnowledgeScout: Welle T2.
+Stand: 08.12.2026 (T1b). Gegenseite in KnowledgeScout: Welle T2.
+
+**Neu mit T1b** (Format des Tickets unverändert):
+- Text-Routen `/api/transformer/template`, `/chat`, `/text` nehmen Tickets an (sofort).
+- **Audio und Video laufen mit Ticket als Job** (202 + `abholschluessel`), nicht mehr synchron.
+  Ohne Ticket bleibt alles wie bisher.
+- Hängende Ticket-Jobs werden nach `TICKET_MAX_LAUFZEIT_SECONDS` abgebrochen.
+- `DELETE /api/jobs/<id>` bricht einen laufenden Ticket-Job ab und löscht ihn (statt 409).
+- Mit Ticket keine Feldinhalte im Anwendungslog, nichts in `LLM_JSON_DEBUG_DIR`.
 
 Desktop-Geräte im Büro-Modus schicken Dateien direkt an den Secretary, ohne den
 Dienst-Schlüssel `SECRETARY_SERVICE_API_KEY` zu kennen. Die Web-Instanz von
@@ -11,8 +19,9 @@ SSE); einen Rückruf an das Gerät gibt es nicht.
 
 Der Dienst-Schlüssel funktioniert unverändert weiter.
 
-Code: `src/core/tickets/` (Format, Bereich, Speicher, Abholen), `src/api/ticket_auth.py`
-(Anmeldung im API-Blueprint), Tests: `.tests/test_tickets.py`.
+Code: `src/core/tickets/` (Format, Bereich, Speicher, Abholen, Abbruch, Log-Schutz),
+`src/api/ticket_auth.py` (Anmeldung im API-Blueprint), Tests: `.tests/test_tickets.py`,
+`.tests/test_tickets_t1b.py`.
 
 ---
 
@@ -21,8 +30,8 @@ Code: `src/core/tickets/` (Format, Bereich, Speicher, Abholen), `src/api/ticket_
 ```
 Gerät ──(1) Auftrag──▶ Web-Instanz: prüft Rechte, stellt Ticket aus
 Gerät ──(2) POST <pfad> + X-Secretary-Ticket──▶ Secretary
-        ◀── synchron: Ergebnis-JSON         (Audio, Video, Bild-OCR, Bildanalyse)
-        ◀── Job: 202 + job.id + abholschluessel   (PDF, Mistral-OCR, Office)
+        ◀── sofort: Ergebnis-JSON         (Bild-OCR, Bildanalyse, Text)
+        ◀── Job: 202 + job.id + abholschluessel   (PDF, Mistral-OCR, Office, Audio, Video)
 Gerät ──(3) GET /api/jobs/<id> oder /stream + X-Secretary-Job-Key──▶ Secretary
 Gerät ──(4) GET <teile> + X-Secretary-Job-Key──▶ Secretary (Downloads)
         └─ nach dem vollständigen Abholen löscht der Secretary alles (loeschen_nach_abholen)
@@ -63,7 +72,7 @@ Prüfung im Secretary (in dieser Reihenfolge):
 4. `exp + Toleranz >= jetzt` und `exp <= jetzt + Höchstdauer + Toleranz`.
 5. `pfad` nimmt Tickets an (Abschnitt 3) und ist **genau** der Pfad der Anfrage; Methode POST.
 6. `Content-Length` ist gesetzt (kein Chunked-Upload) und `<= max_bytes`.
-7. Kein `callback_url`, kein `wait_ms > 0` in Abfrage, Formular oder JSON.
+7. Kein `callback_url`, kein `wait_ms > 0`, kein `url` in Abfrage, Formular oder JSON. Mit Ticket schickt das Gerät die Datei selbst; eine Adresse zum Abrufen würde den Dienst beliebige, auch interne Adressen holen lassen.
 8. Nonce zuletzt: sie wird atomar in MongoDB (`ticket_nonces`, `_id` = Nonce, TTL bis
    `exp` + Toleranz) eingetragen; ein zweites Mal → 401. Gilt über alle Worker und Prozesse.
 
@@ -75,6 +84,7 @@ Einstellungen (Umgebung, Sekunden; ungültige Werte verhindern den Serverstart):
 | `TICKET_MAX_TTL_SECONDS` | 900 | 10–86400 |
 | `TICKET_ABHOL_FRIST_SECONDS` | 3600 | 60–2592000 |
 | `TICKET_SWEEP_INTERVAL_SECONDS` | 60 | 5–3600 |
+| `TICKET_MAX_LAUFZEIT_SECONDS` | 14400 (4 Stunden) | 60–604800 |
 
 Referenz zum Unterschreiben (TypeScript, Node):
 
@@ -111,20 +121,78 @@ Alle `POST`, Formular wie bisher (ohne `callback_url`, ohne `wait_ms`):
 | `/api/pdf/process` | Job | 202, `job.id`, `abholschluessel` |
 | `/api/pdf/process-mistral-ocr` | Job | 202, `job.id`, `abholschluessel` |
 | `/api/office/process` | Job | 202, `job.id`, `abholschluessel` |
-| `/api/audio/process` | synchron | Ergebnis-JSON wie bisher |
-| `/api/video/process` | synchron | Ergebnis-JSON wie bisher |
-| `/api/imageocr/process` | synchron | Ergebnis-JSON wie bisher |
-| `/api/image-analyzer/process` | synchron | Ergebnis-JSON wie bisher |
+| `/api/audio/process` | Job (seit T1b) | 202, `job.id`, `abholschluessel` |
+| `/api/video/process` | Job (seit T1b) | 202, `job.id`, `abholschluessel` |
+| `/api/imageocr/process` | sofort | Ergebnis-JSON wie bisher |
+| `/api/image-analyzer/process` | sofort | Ergebnis-JSON wie bisher |
+| `/api/transformer/template` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
+| `/api/transformer/chat` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
+| `/api/transformer/text` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
 
-Nicht (noch nicht) mit Ticket: `/api/transformer/*` (Text). Grund in Abschnitt 7.
+**Sofort** heißt: Das Ergebnis steht in der Antwort, kein `abholschluessel`, nichts abzuholen;
+der Arbeitsordner der Anfrage wird nach dem Senden der Antwort gelöscht.
 
-Job-Antwort (Auszug):
+**Text-Routen:** Formular bzw. JSON wie bisher (Chat nur JSON). `max_bytes` gilt für den ganzen
+Körper, also Text, Vorlage, Kontext und Nachrichten zusammen. `wait_ms > 0` und `callback_url`
+sind auch hier nicht erlaubt. `/template` mit `url` statt `text` ist möglich; der Secretary holt
+die Seite dann selbst (mit SSRF-Schutz), das Ticket deckt das wie jede andere Anfrage.
+
+Weitere `/api/transformer/*`-Routen nehmen **kein** Ticket an:
+
+| Pfad | Warum nicht |
+|---|---|
+| `/text/file` | Datei-Upload mit eigenem Ablauf; nicht geprüft, KnowledgeScout nutzt ihn nicht |
+| `/xxl-text` | lange Zusammenfassung in vielen Teilen; nicht geprüft, für eine Sofort-Antwort zu lang |
+| `/metadata` | eigener Prozessor (`MetadataProcessor`), der je Prozess-Id über Anfragen hinweg gehalten wird |
+| `/html-table` | holt nur eine öffentliche Webseite, keine Daten des Geräts |
+
+Job-Antwort (Auszug, gleich für PDF, Office, Audio, Video):
 
 ```json
-{"status": "accepted", "job": {"id": "job-…"}, "abholschluessel": "…43 Zeichen…", "webhook": null}
+{"status": "accepted", "worker": "secretary",
+ "process": {"id": "…", "main_processor": "audio", "started": "…", "is_from_cache": false},
+ "job": {"id": "job-…"}, "abholschluessel": "…43 Zeichen…", "webhook": null, "error": null}
 ```
 
-`job.id` ist die Job-Id des Secretary. Ein `jobId`-Formularfeld ist nicht nötig.
+`job.id` ist die Job-Id des Secretary. Ein `jobId`-Formularfeld ist nicht nötig; ist es gesetzt,
+wird es mit Ticket nicht zurückgegeben (der Abholschlüssel gilt nur für die Job-Id des Secretary).
+`process.id` ist eine Kennung der Anfrage, nicht des Jobs.
+
+### Audio und Video mit Ticket
+
+Formular wie bisher (`file`, `source_language`, `target_language`, `template`, `useCache`,
+`translate`, bei Audio `prompt`, `keywords`, `languages`; Video auch `url` statt `file`).
+Der Upload liegt bis zum Löschen unter `cache/uploads/` (Audio) bzw. `cache/uploads/video/`.
+
+**Teile:** Audio- und Video-Jobs haben **keine** Downloads. `abholung.teile` ist immer `[]`. Das
+ganze Ergebnis steht in der Status-Antwort bzw. im SSE-Endereignis; abgeholt (und bei
+`loeschen_nach_abholen` gelöscht) ist der Job also, sobald sein Endstatus einmal ausgeliefert ist.
+
+`GET /api/jobs/<id>` (fertig, Auszug):
+
+```json
+{"status": "success",
+ "data": {"job_id": "job-…", "job_type": "audio", "status": "completed",
+          "results": {"markdown_content": "<Transkript>",
+                      "video_transcript": null,
+                      "structured_data": {"status": "success", "data": {"transcription": {"text": "<Transkript>", "segments": […]}, …}}}},
+ "abholung": {"teile": [], "loeschen_nach_abholen": true}}
+```
+
+Bei Video ist `job_type` = `video`, `results.video_transcript` = `results.markdown_content` = Transkript,
+`structured_data` die Video-Antwort wie bisher bei der synchronen Route.
+
+SSE-Endereignis `completed` (`data` wie beim Webhook ohne Ticket):
+
+```
+Audio: {"phase": "completed", "job": {"id": "job-…"}, "data": {"transcription": {"text": "…"},
+        "output_text": "…", "segments": […], "language": "de"}, "abholung": {"teile": [], …}}
+Video: {"phase": "completed", "job": {"id": "job-…"}, "data": {"transcription": {"text": "…"},
+        "result": {<Video-Antwort>}}, "abholung": {"teile": [], …}}
+```
+
+`segments`, `language`, `translated_chunks` (Audio) stehen nur darin, wenn der Prozessor sie
+geliefert hat. Gescheitert: `event: error`, `data: null`, `error: {code, message}`.
 
 ## 4. Abholen mit dem Abholschlüssel
 
@@ -140,7 +208,7 @@ Header `X-Secretary-Job-Key: <abholschluessel>`. Gespeichert wird nur der SHA-25
 | `GET /api/pdf/jobs/<id>/mistral-ocr-raw` | Mistral-Rohdaten |
 | `GET /api/pdf/jobs/<id>/mistral-ocr-images` | Mistral-Bilder |
 | `GET /api/office/jobs/<id>/markdown` | Office-Markdown |
-| `DELETE /api/jobs/<id>` | Job samt Dateien löschen |
+| `DELETE /api/jobs/<id>` | Job samt Dateien löschen; läuft er noch, vorher abbrechen (Abschnitt 5a) |
 
 Block `abholung` (in `GET /api/jobs/<id>` auf oberster Ebene, im SSE-Endereignis
 `completed`/`error` neben `data`):
@@ -173,8 +241,21 @@ Job-Id für einen Job). Nichts wird mit anderen Aufträgen geteilt (heute teilen
 Audio-Aufträge mit gleichem Dateinamen einen Ordner), und alles lässt sich gesammelt löschen.
 Dort landen auch die LLM-Protokolle (`debug/llm/*.json` mit Prompts und Antworten).
 
+**Text-Routen (T1b):** Die Route hielt Transformer-Instanzen über Anfragen hinweg
+(`_processor_cache`). Mit Ticket entsteht je Anfrage eine eigene Instanz im Ticket-Bereich, die
+nirgends aufbewahrt wird; ihre Temp- und Debug-Ordner liegen im Arbeitsordner der Anfrage. Der
+Cache bleibt durch `kein_cache` gesperrt wie bei allen Prozessoren.
+
+**`LLM_JSON_DEBUG_DIR` (T1b):** Im Ticket-Bereich legt die JSON-Reparatur keine Rohantworten
+ab, auch wenn die Variable gesetzt ist (der Ordner liegt außerhalb des Arbeitsordners).
+
+**Anwendungslog (T1b):** Bei einer Anfrage mit Ticket protokollieren die Ticket-Routen von
+Formularfeldern nur die Namen, nicht die Inhalte; Dateinamen, Adressen, Vorlagen, Kontext und
+Schema erscheinen als `<ticket: verborgen>` (`src/core/tickets/log_schutz.py`). Ohne Ticket
+bleibt das Log wie bisher.
+
 **`loeschen_nach_abholen: true`**
-- Synchron: nach dem Senden der Antwort wird der Arbeitsordner gelöscht; den Upload löschen
+- Sofort-Routen: nach dem Senden der Antwort wird der Arbeitsordner gelöscht; den Upload löschen
   die Routen schon heute im `finally`. Der Arbeitsordner einer Anfrage wird **auch** ohne
   `loeschen_nach_abholen` entfernt, weil nichts darin abholbar ist (Entscheidung T1).
 - Job: abgeholt ist der Job, wenn sein **Endstatus** (completed/failed, per `GET` oder SSE)
@@ -184,15 +265,40 @@ Dort landen auch die LLM-Protokolle (`debug/llm/*.json` mit Prompts und Antworte
   `jobs` und den Eintrag in `ticket_jobs`. Danach antwortet der Abholschlüssel mit 401.
 - Nie (vollständig) abgeholt: der Worker löscht alles `TICKET_ABHOL_FRIST_SECONDS` nach dem
   Job-Ende (Vorgabe 1 Stunde), Prüfung alle `TICKET_SWEEP_INTERVAL_SECONDS`.
-- `DELETE /api/jobs/<id>` löscht sofort (auch ohne `loeschen_nach_abholen`); laufende Jobs: 409.
+- `DELETE /api/jobs/<id>` löscht sofort (auch ohne `loeschen_nach_abholen`). Läuft der Job
+  noch, wird er vorher abgebrochen (Abschnitt 5a). Antwort:
+  `{"status": "success", "data": {"job_id": "job-…", "geloescht": true, "abgebrochen": <bool>}}`.
 - Gelöscht wird nur innerhalb des Cache-Ordners; gemeinsame Wurzeln (`uploads`,
   `office/temp`) nie als Ganzes.
 - Das Log nennt das Löschen ohne Inhalte: `Ticket-Auftrag geloescht` mit `job_id`, `grund`
-  (`abgeholt`, `frist_abgelaufen`, `geloescht_vom_aufrufer`, `job_fehlt`), `lib`, `auftrag`,
-  Anzahl entfernter Pfade.
+  (`abgeholt`, `frist_abgelaufen`, `geloescht_vom_aufrufer`, `abgebrochen_vom_aufrufer`,
+  `job_fehlt`), `lib`, `auftrag`, Anzahl entfernter Pfade.
 
 Ohne `loeschen_nach_abholen` bleiben Job und Dateien wie bei Jobs mit Dienst-Schlüssel
 (heute ohne automatisches Aufräumen, siehe Abschnitt 6).
+
+## 5a. Abbrechen und hängende Aufträge (T1b)
+
+Ein Ticket-Job wird **abgebrochen**, wenn
+
+- er länger als `TICKET_MAX_LAUFZEIT_SECONDS` (Vorgabe 4 Stunden) **ab dem Anlegen** wartet oder
+  läuft; der Worker prüft das alle `TICKET_SWEEP_INTERVAL_SECONDS` (Fehlercode im Job
+  `TICKET_JOB_TIMEOUT`), oder
+- das Gerät `DELETE /api/jobs/<id>` schickt, solange er wartet oder läuft
+  (`TICKET_JOB_CANCELLED`; danach wird er sofort ganz gelöscht).
+
+Abbrechen heißt: Der Job steht auf `failed` mit `error.code` wie oben und der Markierung
+`ticket_abbruch` (`grund`, Zeit) im Job-Eintrag; sein Arbeitsordner wird gelöscht. Danach ändert
+der Secretary diesen Job nicht mehr: kein Fortschritt, kein Ergebnis, kein `completed`.
+
+Grenze: Ein Worker-Thread, der schon rechnet, lässt sich in Python nicht von außen beenden. Er
+läuft bis zum Ende seines Schritts weiter (ein laufender Modellaufruf wird noch bezahlt), sein
+Ergebnis wird verworfen, und am Ende seines Laufs löscht der Worker den Arbeitsordner noch
+einmal. Wartende Jobs laufen nach dem Abbruch gar nicht mehr an.
+
+Ein durch Zeitüberschreitung abgebrochener Job ist danach ein gescheiterter Ticket-Job wie jeder
+andere: Endstatus abholen löscht ihn (bei `loeschen_nach_abholen`), sonst die Abholfrist ab dem
+Abbruch.
 
 ## 6. Bestand vor T1 (Erhebung 08.12.2026)
 
@@ -226,19 +332,49 @@ Sammlung per TTL ab (z. B. Audio/Transformer 30 Tage).
 
 ## 7. Grenzen und offene Punkte
 
-- **Text-Routen** (`/api/transformer/*`) nehmen kein Ticket an: Die Route hält
-  Transformer-Instanzen über Anfragen hinweg (`_processor_cache`), deren Temp-Ordner (mit
-  LLM-Protokollen) außerhalb des Ticket-Bereichs liegt. Der Cache-Schalter würde wirken, die
-  Dateien nicht. Erst Instanzen je Anfrage, dann freischalten.
-- **Hängende Jobs:** Ein Ticket-Job, der nie fertig wird, wird nicht weggeräumt (die Frist
-  zählt ab Job-Ende).
-- **Nicht abbrechbar:** `DELETE` auf einen laufenden Job → 409; Abbrechen gibt es nicht.
-- **Anwendungslog:** Einzelne Routen protokollieren Formularfelder (z. B. Audio: Prompt,
-  Schlagworte) und Dateinamen. Zugangs-Header maskiert die Audio-Route seit T1; Inhalte
-  der Formularfelder stehen weiter im Log.
+Erledigt mit T1b: Text-Routen mit Ticket (Abschnitt 3 und 5), hängende Jobs und Abbrechen
+(Abschnitt 5a), Feldinhalte im Anwendungslog und `LLM_JSON_DEBUG_DIR` (Abschnitt 5).
+
+Weiter offen:
+
+- **Abbrechen hält einen laufenden Schritt nicht an** (Abschnitt 5a): Der Thread rechnet zu Ende,
+  nur sein Ergebnis wird verworfen.
+- **Anwendungslog unterhalb der Routen:** Der Log-Schutz gilt für die Protokollzeilen der
+  Ticket-Routen. Prozessoren und Anbieter-Klassen protokollieren Längen, Zeiten, Modelle und
+  Fehlermeldungen; geprüft wurde, dass sie keine Formularinhalte schreiben (Stand T1b). Eine
+  Fehlermeldung eines Anbieters kann aber Teile der Eingabe zitieren.
+- **Job-Log in MongoDB** (`jobs.logs`) und Metrik (`request_metrics`) enthalten Kennungen,
+  Modelle, Tokens und Kosten, keine Inhalte. Das Job-Log wird mit dem Job gelöscht, die Metrik
+  bleibt.
 - **Fremd gestartete Threads** übernehmen den Ticket-Bereich nicht. In den Prozessoren der
-  Ticket-Routen gibt es keine (nur `asyncio.to_thread`, das ihn übernimmt).
+  Ticket-Routen gibt es einen: die Transkription ruft den Anbieter je Abschnitt in einem eigenen
+  `threading.Thread` (Zeitlimit). Dieser Thread ruft nur den Anbieter; Cache und Arbeitsordner
+  liest oder schreibt er nicht. `/api/transformer/xxl-text` nutzt einen `ThreadPoolExecutor`
+  und nimmt deshalb kein Ticket an.
 - **Ohne `loeschen_nach_abholen`** bleibt ein Ticket-Job wie jeder andere Job liegen.
+
+## 7a. Was das Ticket nicht abdeckt
+
+Das Ticket regelt, **wer** den Secretary aufrufen darf und was der **Secretary** mit den Daten
+tut: kein Zwischenspeicher, eigener Arbeitsordner, Löschen nach dem Abholen. Es regelt nicht,
+was die **Sprachmodell-Anbieter** damit tun, an die der Secretary die Daten für die eigentliche
+Arbeit schickt:
+
+- **Texterkennung (OCR):** PDF-Seiten bzw. die ganze Datei gehen bei Mistral-OCR an Mistral,
+  Bilder bei Bild-OCR und Bildanalyse an das eingestellte Bildmodell.
+- **Transkription:** Audio-Abschnitte (auch die Tonspur von Videos) gehen an den eingestellten
+  Transkriptions-Anbieter (z. B. OpenAI), samt Kontext aus `prompt` und `keywords`.
+- **Text-Routen, Vorlagen, Übersetzung:** Text, Vorlage, Kontext und Chat-Nachrichten gehen an
+  den eingestellten Chat-Anbieter (z. B. OpenAI, Mistral, OpenRouter).
+
+Welcher Anbieter das ist, steht in der LLM-Konfiguration des Secretary (`llm_config`), nicht im
+Ticket. Ob und wie lange ein Anbieter Eingaben speichert oder für Training nutzt, richtet sich
+nach dessen Bedingungen und dem Vertrag des Betreibers. `kein_cache` und
+`loeschen_nach_abholen` wirken dort nicht. Wer das ausschließen muss, braucht einen Secretary,
+der auf lokale Modelle eingestellt ist.
+
+Ebenfalls nicht abgedeckt: Bei `url` (Video, `/transformer/template`) holt der Secretary die
+Quelle selbst aus dem Netz; die Gegenstelle sieht den Abruf.
 
 ## 8. Fehlercodes
 
@@ -247,7 +383,7 @@ Antwortform: `{"status": "error", "error": {"code": "…", "message": "…"}}`
 | Status | Code | Bedeutung |
 |---|---|---|
 | 400 | `TICKET_MIXED_AUTH` | Ticket/Abholschlüssel zusammen mit Dienst-Schlüssel oder miteinander |
-| 400 | `TICKET_OPTION_NOT_ALLOWED` | `callback_url` oder `wait_ms` mit Ticket |
+| 400 | `TICKET_OPTION_NOT_ALLOWED` | `callback_url`, `wait_ms` oder `url` mit Ticket |
 | 401 | `TICKET_MALFORMED` | keine Form `<payload>.<signatur>`, kein base64url, kein JSON-Objekt |
 | 401 | `TICKET_SIGNATURE_INVALID` | Signatur passt nicht |
 | 401 | `TICKET_VERSION_UNKNOWN` | `v` ist nicht 1 |
@@ -263,5 +399,13 @@ Antwortform: `{"status": "error", "error": {"code": "…", "message": "…"}}`
 | 401 | `JOB_KEY_ROUTE_NOT_ALLOWED` | Abholschlüssel auf einer anderen Route |
 | 401 | `JOB_KEY_INVALID` | falscher Schlüssel, fremder oder gelöschter Job |
 | 404 | `NOT_A_TICKET_JOB` | `DELETE` auf einen Job ohne Ticket |
-| 409 | `JOB_STILL_RUNNING` | `DELETE` auf einen laufenden Job |
 | 503 | `SERVICE_TOKEN_NOT_CONFIGURED` | Secretary ohne Dienst-Schlüssel |
+
+`409 JOB_STILL_RUNNING` gibt es seit T1b nicht mehr: `DELETE` bricht einen laufenden Job ab.
+
+Fehlercodes im Job (`error.code` in Status und SSE-`error`, kein HTTP-Status):
+
+| Code | Bedeutung |
+|---|---|
+| `TICKET_JOB_TIMEOUT` | länger als `TICKET_MAX_LAUFZEIT_SECONDS` ab dem Anlegen, abgebrochen |
+| `TICKET_JOB_CANCELLED` | vom Aufrufer abgebrochen (`DELETE` während des Laufs) |

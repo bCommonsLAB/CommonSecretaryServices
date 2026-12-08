@@ -61,6 +61,8 @@ from src.core.models.youtube import YoutubeResponse
 from src.core.exceptions import ProcessingError
 from src.core.resource_tracking import ResourceCalculator
 from src.core.mongodb.secretary_repository import SecretaryJobRepository
+from src.core.tickets.log_schutz import fuer_log
+from src.core.tickets.scope import active_scope
 from src.utils.logger import get_logger
 from src.utils.error_responses import public_error_message
 from src.utils.performance_tracker import get_performance_tracker, PerformanceTracker
@@ -552,7 +554,7 @@ class VideoProcessEndpoint(Resource):
                 force_refresh = force_refresh_str.lower() == 'true'
                 translate = read_translate_flag(request.form.get('translate'))
                 
-                logger.info(f"Verarbeite hochgeladene Datei: {uploaded_file.filename}")
+                logger.info(f"Verarbeite hochgeladene Datei: {fuer_log(uploaded_file.filename)}")
             elif request.form and 'url' in request.form and request.form['url']:
                 # URL aus form-data
                 url = request.form.get('url')
@@ -568,7 +570,7 @@ class VideoProcessEndpoint(Resource):
                 force_refresh = force_refresh_str.lower() == 'true'
                 translate = read_translate_flag(request.form.get('translate'))
                 
-                logger.info(f"Verarbeite Video-URL aus form-data: {url}")
+                logger.info(f"Verarbeite Video-URL aus form-data: {fuer_log(url)}")
             else:
                 # JSON Request
                 data = request.get_json()
@@ -586,13 +588,16 @@ class VideoProcessEndpoint(Resource):
                 force_refresh = data.get('force_refresh', False)
                 translate = read_translate_flag(data.get('translate'))
                 
-                logger.info(f"Verarbeite Video-URL aus JSON: {url}")
+                logger.info(f"Verarbeite Video-URL aus JSON: {fuer_log(url)}")
 
             if not source:
                 raise ProcessingError("Keine gültige Video-Quelle gefunden")
 
-            # Async-Modus: callback_url gesetzt → Job enqueuen, 202 zurückgeben
-            if callback_url:
+            # Async-Modus: callback_url gesetzt → Job enqueuen, 202 zurückgeben.
+            # Mit Ticket (Welle T1b) immer als Job ohne Webhook: Das Geraet holt das Ergebnis mit
+            # dem Abholschluessel ab, statt bei langen Dateien auf die Antwort zu warten.
+            with_ticket = active_scope() is not None
+            if callback_url or with_ticket:
                 params_flat: Dict[str, Any] = {
                     "source_language": source_language,
                     "target_language": target_language,
@@ -600,8 +605,9 @@ class VideoProcessEndpoint(Resource):
                     "use_cache": use_cache,
                     "force_refresh": force_refresh,
                     "translate": translate,
-                    "webhook": {"url": callback_url, "token": callback_token, "jobId": job_id_form},
                 }
+                if callback_url:
+                    params_flat["webhook"] = {"url": callback_url, "token": callback_token, "jobId": job_id_form}
                 if source.url:
                     params_flat["url"] = source.url
                 else:
@@ -624,11 +630,16 @@ class VideoProcessEndpoint(Resource):
                         "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                         "is_from_cache": False,
                     },
-                    "job": {"id": job_id_form or created_job_id},
-                    "webhook": {"delivered_to": callback_url},
+                    # Mit Ticket die Job-Id des Secretary: nur fuer sie gilt der Abholschluessel.
+                    "job": {"id": created_job_id if with_ticket else (job_id_form or created_job_id)},
+                    "webhook": {"delivered_to": callback_url} if callback_url else None,
                     "error": None,
                 }
-                logger.info("Video-Job enqueued (Webhook)", process_id=process_id, job_id=created_job_id)
+                logger.info(
+                    "Video-Job angenommen (Ticket)" if with_ticket else "Video-Job enqueued (Webhook)",
+                    process_id=process_id,
+                    job_id=created_job_id,
+                )
                 return ack, 202
 
             # Sync: Verarbeite Video mit Hilfsfunktion

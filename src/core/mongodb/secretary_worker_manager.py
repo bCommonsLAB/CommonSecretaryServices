@@ -123,7 +123,8 @@ class SecretaryWorkerManager:
         logger.info("Secretary-Job-Monitor beendet")
 
     def _sweep_ticket_jobs(self) -> None:
-        """Ticket-Jobs loeschen, die nach Ablauf der Abholfrist nicht abgeholt wurden (Welle T1)."""
+        """Ticket-Jobs aufraeumen: haengende abbrechen (Welle T1b), nie abgeholte nach Frist loeschen (T1)."""
+        from src.core.tickets.abbruch import sweep_hanging
         from src.core.tickets.config import ticket_settings
         from src.core.tickets.pickup import sweep_expired
 
@@ -133,6 +134,9 @@ class SecretaryWorkerManager:
             if now_mono - self._last_ticket_sweep < settings.sweep_interval:
                 return
             self._last_ticket_sweep = now_mono
+            aborted = sweep_hanging(datetime.now(UTC), settings.max_laufzeit)
+            if aborted:
+                logger.warning(f"Ticket-Jobs nach hoechster Laufzeit abgebrochen: {aborted}")
             deleted = sweep_expired(datetime.now(UTC), settings.abhol_frist)
             if deleted:
                 logger.info(f"Ticket-Jobs nach Abholfrist geloescht: {deleted}")
@@ -178,6 +182,8 @@ class SecretaryWorkerManager:
             # Kennungen der Start-Anfrage (am Job abgelegt) an die Metrik geben.
             if job.correlation:
                 metric_tracker.set_correlation(job.correlation)
+        # Gesetzt, wenn der Job aus einer Ticket-Anfrage stammt (Welle T1); im finally gebraucht.
+        job_ticket_scope: Optional[Any] = None
         try:
             from src.utils.metrics_trace import log_metrics_event, current_thread_name
             log_metrics_event(
@@ -275,11 +281,18 @@ class SecretaryWorkerManager:
             try:
                 # Job aus einer Ticket-Anfrage (Welle T1): kein Cache laut Ticket und eigener
                 # Arbeitsordner unter <cache>/tickets/<job_id>, auch fuer verschachtelte Prozessoren.
+                from src.core.tickets.abbruch import should_skip_run
                 from src.core.tickets.pickup import scope_for_job
                 from src.core.tickets.scope import ticket_scope
 
-                with ticket_scope(scope_for_job(job.job_id)):
-                    await handler(job, self.job_repo, self.resource_calculator)
+                job_ticket_scope = scope_for_job(job.job_id)
+                with ticket_scope(job_ticket_scope):
+                    # Ein vor dem Start abgebrochener oder geloeschter Ticket-Job (Welle T1b)
+                    # laeuft nicht mehr an; die Statusmeldungen unten aendern ihn nicht.
+                    if job_ticket_scope is not None and should_skip_run(job.job_id):
+                        logger.info(f"Ticket-Job {job.job_id} vor dem Start abgebrochen, uebersprungen")
+                    else:
+                        await handler(job, self.job_repo, self.resource_calculator)
             finally:
                 # Observer deregistrieren
                 if observer_ref is not None:
@@ -430,6 +443,15 @@ class SecretaryWorkerManager:
                 except Exception as metric_err:
                     logger.error(f"[METRICS] Persistenz für Job {job.job_id} fehlgeschlagen: {metric_err}")
             clear_performance_tracker()
+            # Abgebrochener oder waehrend des Laufs geloeschter Ticket-Job (Welle T1b): Was der
+            # Thread bis zum Ende noch in den Arbeitsordner geschrieben hat, kommt weg.
+            if job_ticket_scope is not None:
+                try:
+                    from src.core.tickets.abbruch import finish_worker_run
+
+                    finish_worker_run(job.job_id)
+                except Exception as cleanup_err:
+                    logger.error(f"Aufraeumen nach abgebrochenem Ticket-Job {job.job_id} fehlgeschlagen: {cleanup_err}", exc_info=True)
 
 
 _secretary_manager: Optional[SecretaryWorkerManager] = None

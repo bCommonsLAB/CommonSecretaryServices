@@ -10,6 +10,8 @@ wirft zur Laufzeit.
 - TICKET_MAX_TTL_SECONDS     wie weit ``exp`` hoechstens in der Zukunft liegen darf (Vorgabe 900)
 - TICKET_ABHOL_FRIST_SECONDS nie abgeholte Ticket-Jobs werden so lange nach ihrem Ende geloescht (Vorgabe 3600)
 - TICKET_SWEEP_INTERVAL_SECONDS wie oft der Worker nach abgelaufenen Ticket-Jobs sucht (Vorgabe 60)
+- TICKET_MAX_LAUFZEIT_SECONDS so lange darf ein Ticket-Job ab dem Anlegen hoechstens laufen; danach
+  gilt er als gescheitert (TICKET_JOB_TIMEOUT) und sein Arbeitsordner wird geloescht (Vorgabe 14400)
 
 @module core.tickets.config
 """
@@ -25,6 +27,7 @@ _DEFAULTS: Dict[str, Tuple[int, int, int]] = {
     "TICKET_MAX_TTL_SECONDS": (900, 10, 86400),
     "TICKET_ABHOL_FRIST_SECONDS": (3600, 60, 30 * 86400),
     "TICKET_SWEEP_INTERVAL_SECONDS": (60, 5, 3600),
+    "TICKET_MAX_LAUFZEIT_SECONDS": (4 * 3600, 60, 7 * 86400),
 }
 
 
@@ -34,6 +37,7 @@ class TicketSettings:
     max_ttl: int
     abhol_frist: int
     sweep_interval: int
+    max_laufzeit: int
 
 
 def _read(name: str) -> int:
@@ -56,6 +60,7 @@ def ticket_settings() -> TicketSettings:
         max_ttl=_read("TICKET_MAX_TTL_SECONDS"),
         abhol_frist=_read("TICKET_ABHOL_FRIST_SECONDS"),
         sweep_interval=_read("TICKET_SWEEP_INTERVAL_SECONDS"),
+        max_laufzeit=_read("TICKET_MAX_LAUFZEIT_SECONDS"),
     )
 
 

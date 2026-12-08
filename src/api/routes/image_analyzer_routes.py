@@ -43,6 +43,7 @@ from werkzeug.datastructures import FileStorage
 
 from src.core.exceptions import ProcessingError
 from src.utils.logger import get_logger
+from src.core.tickets.log_schutz import fuer_log
 from src.utils.error_responses import public_error_message
 from src.utils import ssrf
 from src.utils.performance_tracker import get_performance_tracker
@@ -272,17 +273,18 @@ class ImageAnalyzerUploadEndpoint(Resource):
 
         # Eingehende Request-Parameter strukturiert loggen.
         # Hash/Längen statt Volltext, um keine sensiblen Inhalte ins Log zu schreiben.
+        # Mit Ticket (Welle T1b) keine Dateinamen und Feldinhalte, nur Zahlen und Typen.
         logger.info(
             "ImageAnalyzer-Route: /process aufgerufen",
             process_id=process_id,
             correlation=correlation,
             file_count=len(uploaded_files),
-            file_names=[f.filename for f in uploaded_files],
+            file_names=fuer_log([f.filename for f in uploaded_files]),
             file_mimetypes=[f.mimetype for f in uploaded_files],
-            template=template,
+            template=fuer_log(template),
             template_content_length=len(template_content_arg) if template_content_arg else 0,
-            context=context,
-            additional_field_descriptions=additional,
+            context=fuer_log(context),
+            additional_field_descriptions=fuer_log(additional),
             target_language=target_language,
             model_override=model_override,
             provider_override=provider_override,

@@ -38,8 +38,9 @@ _logger = get_logger(process_id="api-ticket", processor_name="auth")
 TICKET_HEADER = "X-Secretary-Ticket"
 JOB_KEY_HEADER = "X-Secretary-Job-Key"
 
-# Routen, die ein Ticket annehmen (alle POST). Jobs: PDF, Mistral-OCR, Office.
-# Synchron: Audio, Video, Bild-OCR, Bildanalyse. Erweitern erst nach Pruefung von Cache und Dateien.
+# Routen, die ein Ticket annehmen (alle POST). Jobs: PDF, Mistral-OCR, Office, Audio, Video
+# (Audio und Video seit T1b). Sofort: Bild-OCR, Bildanalyse, Text (transformer, seit T1b).
+# Erweitern erst nach Pruefung von Cache und Dateien.
 TICKET_ROUTES: FrozenSet[str] = frozenset({
     "/api/pdf/process",
     "/api/pdf/process-mistral-ocr",
@@ -48,11 +49,16 @@ TICKET_ROUTES: FrozenSet[str] = frozenset({
     "/api/video/process",
     "/api/imageocr/process",
     "/api/image-analyzer/process",
+    "/api/transformer/template",
+    "/api/transformer/chat",
+    "/api/transformer/text",
 })
 
 # Optionen, die das Geraet mit Ticket nicht setzen darf: kein Rueckruf (das Geraet holt ab,
-# und der Dienst soll keine vom Geraet gewaehlte Adresse anrufen), kein Warten im Request.
-_FORBIDDEN_OPTIONS: Tuple[str, ...] = ("callback_url", "wait_ms")
+# und der Dienst soll keine vom Geraet gewaehlte Adresse anrufen), kein Warten im Request,
+# keine Adresse zum Abrufen (``url`` bei Vorlage, Video, Bild): Mit Ticket schickt das Geraet
+# die Datei selbst; sonst liesse es den Dienst beliebige, auch interne Adressen abrufen.
+_FORBIDDEN_OPTIONS: Tuple[str, ...] = ("callback_url", "wait_ms", "url")
 
 
 def _error(code: str, message: str, status: int) -> ResponseReturnValue:
