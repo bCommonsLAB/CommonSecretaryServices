@@ -56,6 +56,8 @@ from src.utils.logger import get_logger
 from src.utils.error_responses import public_error_message
 from src.utils.logger import ProcessingLogger
 from src.core.mongodb import SecretaryJobRepository
+from src.core.tickets.log_schutz import formular_fuer_log, fuer_log
+from src.core.tickets.scope import active_scope
 
 # Initialisiere Logger
 logger: ProcessingLogger = get_logger(process_id="audio-api")
@@ -244,17 +246,18 @@ class AudioProcessEndpoint(Resource):
         try:
             # DEBUG: Request-Headers protokollieren
             from flask import request
-            logger.info(f"Request-URL: {request.url}")
+            # Mit Ticket ohne Abfrage-Teil der Adresse (Welle T1b)
+            logger.info(f"Request-URL: {request.path if active_scope() is not None else request.url}")
             # Zugangsdaten (Dienst-Schluessel, Ticket, Abholschluessel, Cookies) nie ins Log
             _secret_headers = {"authorization", "x-secretary-api-key", "x-secretary-ticket", "x-secretary-job-key", "cookie"}
             logger.info(f"Request-Headers: { {k: ('<geheim>' if k.lower() in _secret_headers else v) for k, v in request.headers.items()} }")
             logger.info(f"Request-Content-Type: {request.content_type}")
             logger.info(f"Request-Content-Length: {request.content_length}")
             
-            # Versuche Request-Files und Form zu loggen
+            # Versuche Request-Files und Form zu loggen (mit Ticket nur Feldnamen, Welle T1b)
             try:
-                logger.info(f"Request-Files: {request.files}")
-                logger.info(f"Request-Form: {request.form}")
+                logger.info(f"Request-Files: {formular_fuer_log(request.files)}")
+                logger.info(f"Request-Form: {formular_fuer_log(request.form)}")
             except Exception as e:
                 logger.warning(f"Fehler beim Loggen von Request-Daten: {e}")
             
@@ -324,7 +327,7 @@ class AudioProcessEndpoint(Resource):
                 audio_file.seek(current_pos)  # Position wiederherstellen
                 
                 # Protokolliere beide Größen
-                logger.info(f"Audiodatei: {audio_file.filename}, gemeldete Größe: {audio_file.content_length}, tatsächliche Größe: {actual_file_size}")
+                logger.info(f"Audiodatei: {fuer_log(audio_file.filename)}, gemeldete Größe: {audio_file.content_length}, tatsächliche Größe: {actual_file_size}")
             except Exception as e:
                 logger.warning(f"Fehler beim Ermitteln der tatsächlichen Dateigröße: {e}")
                 actual_file_size = audio_file.content_length
@@ -363,8 +366,11 @@ class AudioProcessEndpoint(Resource):
                     details={'error_type': 'INVALID_FORMAT', 'supported_formats': list(supported_formats)}
                 )
 
-            # Async Mode (wie PDF): Wenn callback_url gesetzt ist, Job enqueuen und 202 zurückgeben
-            if callback_url:
+            # Async Mode (wie PDF): Wenn callback_url gesetzt ist, Job enqueuen und 202 zurückgeben.
+            # Mit Ticket (Welle T1b) immer als Job ohne Webhook: Das Geraet holt das Ergebnis mit
+            # dem Abholschluessel ab, statt bei langen Dateien auf die Antwort zu warten.
+            with_ticket = active_scope() is not None
+            if callback_url or with_ticket:
                 process_id = str(uuid.uuid4())
 
                 # Upload persistieren, damit der Worker später zugreifen kann
@@ -397,12 +403,13 @@ class AudioProcessEndpoint(Resource):
                     "transcription_context": transcription_context.to_dict(),
                     # false = nichts nachtraeglich uebersetzen (Transkript als Abbild).
                     "translate": bool(translate),
-                    "webhook": {
+                }
+                if callback_url:
+                    params_flat["webhook"] = {
                         "url": callback_url,
                         "token": callback_token,
                         "jobId": job_id_form or job_id_form_early or None,
-                    },
-                }
+                    }
 
                 job_repo = SecretaryJobRepository()
                 created_job_id: str = job_repo.create_job({"job_type": "audio", "parameters": params_flat})
@@ -417,13 +424,14 @@ class AudioProcessEndpoint(Resource):
                         "started": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                         "is_from_cache": False,
                     },
-                    # Für den Client die externe jobId (falls gesetzt) zurückgeben
-                    "job": {"id": job_id_form or job_id_form_early or created_job_id},
-                    "webhook": {"delivered_to": callback_url},
+                    # Für den Client die externe jobId (falls gesetzt) zurückgeben. Mit Ticket die
+                    # Job-Id des Secretary: nur fuer sie gilt der Abholschluessel.
+                    "job": {"id": created_job_id if with_ticket else (job_id_form or job_id_form_early or created_job_id)},
+                    "webhook": {"delivered_to": callback_url} if callback_url else None,
                     "error": None,
                 }
                 logger.info(
-                    "Webhook-ACK gesendet (Audio Job enqueued)",
+                    "Audio-Job angenommen (Ticket)" if with_ticket else "Webhook-ACK gesendet (Audio Job enqueued)",
                     process_id=process_id,
                     job_id_external=(job_id_form or job_id_form_early),
                     job_id_internal=created_job_id,
@@ -480,8 +488,9 @@ class AudioProcessEndpoint(Resource):
             if not job_enqueued:
                 if temp_file:
                     temp_file.close()
-                    try:
-                        if temp_file_path:
-                            os.unlink(temp_file_path)
-                    except OSError:
-                        pass 
+                # Auch der fuer einen Job gespeicherte Upload, wenn das Anlegen des Jobs scheiterte
+                try:
+                    if temp_file_path and os.path.exists(temp_file_path):
+                        os.unlink(temp_file_path)
+                except OSError:
+                    pass

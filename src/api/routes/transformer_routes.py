@@ -72,6 +72,8 @@ from src.core.models.enums import OutputFormat, ProcessingStatus
 from src.core.models.base import ErrorInfo
 from src.core.llm.config_manager import LLMConfigManager
 from src.core.llm.use_cases import UseCase
+from src.core.tickets.log_schutz import fuer_log
+from src.core.tickets.scope import active_scope
 
 # Initialisiere Logger
 logger: ProcessingLogger = get_logger(process_id="transformer-api")
@@ -92,6 +94,11 @@ _max_cache_size = 10  # Maximale Anzahl der gespeicherten Prozessoren pro Typ
 # Helper-Funktion zum Abrufen des Transformer-Processors
 def get_transformer_processor() -> TransformerProcessor:
     """Get or create transformer processor instance"""
+    # Ticket-Anfrage (Welle T1b): je Anfrage eine eigene Instanz, die nirgends aufbewahrt
+    # wird. Sie entsteht im Ticket-Bereich, ihre Temp- und Debug-Ordner (LLM-Protokolle)
+    # liegen also im Arbeitsordner der Anfrage, der nach der Antwort geloescht wird.
+    if active_scope() is not None:
+        return TransformerProcessor(resource_calculator)
     # Generiere eine neue UUID für den Cache-Schlüssel
     cache_key = str(uuid.uuid4())
     
@@ -825,7 +832,7 @@ class TemplateTransformEndpoint(Resource):
                 if not container_selector:
                     container_selector = _determine_container_selector_from_url(url)
                     if container_selector:
-                        logger.info(f"Container-Selector automatisch bestimmt: {container_selector} für URL: {url}")
+                        logger.info(f"Container-Selector automatisch bestimmt: {container_selector} für URL: {fuer_log(url)}")
                 
                 # URL-basierte Transformation
                 transform_result: TransformerResponse = transformer_processor.transformByUrl(
@@ -1068,7 +1075,7 @@ class ChatEndpoint(Resource):
                 if not schema:
                     logger.warning(
                         'response_format=json_object ohne Schema angegeben',
-                        schema_json=schema_json,
+                        schema_json=fuer_log(schema_json),
                         schema_id=schema_id
                     )
             
@@ -1298,7 +1305,7 @@ class ChatEndpoint(Resource):
                             logger.warning(
                                 'Fehler bei JSON-Extraktion (strict=false)',
                                 error=str(e),
-                                response_text=response_text[:500]
+                                response_text=fuer_log(response_text[:500])
                             )
                             # Versuche trotzdem zu parsen, falls möglich
                             try:

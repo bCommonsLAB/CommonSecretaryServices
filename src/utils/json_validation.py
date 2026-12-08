@@ -22,6 +22,7 @@ Scheitert auch Stufe 4, fliegt ``JSONParseError`` mit Zeile/Spalte des ersten
 Fehlers. Ist ``LLM_JSON_DEBUG_DIR`` gesetzt, landet die vollständige Rohantwort
 vorher als Datei dort, und der Pfad steht in der Fehlermeldung (Befund 05.11.2026:
 Gemini liefert bei langen ``*_md``-Feldern unmaskierte gerade Anführungszeichen).
+Bei Ticket-Aufträgen (``src.core.tickets``) wird nichts abgelegt.
 
 @module utils.json_validation
 
@@ -397,9 +398,16 @@ def _dump_raw_response(
     ``outcome`` ist "failed" (nicht parsebar) oder "repaired" (nur mit Reparatur
     parsebar); beides sind die Fälle, aus denen Fixtures entstehen. Es wird nur die
     Modellantwort gespeichert; Prompt, Eingabetext und Schlüssel gehören nicht hinein.
+
+    Im Ticket-Bereich (Welle T1b) wird nichts abgelegt: Der Ordner liegt außerhalb des
+    Arbeitsordners des Auftrags und würde nach dem Abholen nicht gelöscht.
     """
     debug_dir_str = (os.getenv(LLM_JSON_DEBUG_DIR_ENV) or "").strip()
     if not debug_dir_str:
+        return None
+    from src.core.tickets.scope import active_scope
+
+    if active_scope() is not None:
         return None
     try:
         debug_dir = Path(debug_dir_str)
