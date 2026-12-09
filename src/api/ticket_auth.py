@@ -39,7 +39,8 @@ TICKET_HEADER = "X-Secretary-Ticket"
 JOB_KEY_HEADER = "X-Secretary-Job-Key"
 
 # Routen, die ein Ticket annehmen (alle POST). Jobs: PDF, Mistral-OCR, Office, Audio, Video
-# (Audio und Video seit T1b). Sofort: Bild-OCR, Bildanalyse, Text (transformer, seit T1b).
+# (Audio und Video seit T1b). Sofort: Bild-OCR, Bildanalyse, Text (transformer, seit T1b),
+# Einbettungen fuer den Suchindex (rag/embed-text, seit T1c; kein Cache, keine Dateien).
 # Erweitern erst nach Pruefung von Cache und Dateien.
 TICKET_ROUTES: FrozenSet[str] = frozenset({
     "/api/pdf/process",
@@ -52,6 +53,7 @@ TICKET_ROUTES: FrozenSet[str] = frozenset({
     "/api/transformer/template",
     "/api/transformer/chat",
     "/api/transformer/text",
+    "/api/rag/embed-text",
 })
 
 # Optionen, die das Geraet mit Ticket nicht setzen darf: kein Rueckruf (das Geraet holt ab,

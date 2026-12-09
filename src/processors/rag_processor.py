@@ -49,6 +49,7 @@ from src.core.resource_tracking import ResourceCalculator
 from src.processors.base_processor import BaseProcessor
 from src.core.config import Config
 from src.core.llm import LLMConfigManager
+from src.core.tickets.log_schutz import fuer_log
 
 
 class RAGProcessor(BaseProcessor[RAGEmbeddingResult]):
@@ -551,7 +552,8 @@ class RAGProcessor(BaseProcessor[RAGEmbeddingResult]):
                 document_id = str(uuid.uuid4())
             
             # Chunking durchführen
-            self.logger.info("Starte Chunking (client)", extra={"document_id": document_id})
+            # Mit Ticket (Welle T1c) keine Kennung der Anfrage ins Log.
+            self.logger.info("Starte Chunking (client)", extra={"document_id": fuer_log(document_id)})
             chunks = self._chunk_markdown(text, document_id, chunk_size, chunk_overlap)
             self.logger.info(f"Chunking abgeschlossen (client): {len(chunks)} Chunks erstellt")
             
@@ -617,7 +619,7 @@ class RAGProcessor(BaseProcessor[RAGEmbeddingResult]):
             self.logger.info(
                 "Embedding (client) abgeschlossen",
                 extra={
-                    "document_id": document_id,
+                    "document_id": fuer_log(document_id),
                     "chunks": len(chunks_with_embeddings),
                     "duration_seconds": duration
                 }
