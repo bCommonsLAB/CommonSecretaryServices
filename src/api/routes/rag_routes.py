@@ -13,6 +13,9 @@ Features:
 - Markdown-Text-Embedding mit voyage-3-large (oder konfiguriertem Modell)
 - Rückgabe aller Chunks inkl. Embeddings an den Client
 - Swagger UI documentation
+- Ticket der Web-Instanz (Welle T1c, Art „sofort"): Anmeldung, gesperrte Optionen und
+  Arbeitsordner regelt src.api.ticket_auth; die Antwort ist dieselbe wie ohne Ticket.
+  Mit Ticket stehen weder Text noch document_id im Log (RAGProcessor, fuer_log).
 
 @module api.routes.rag_routes
 

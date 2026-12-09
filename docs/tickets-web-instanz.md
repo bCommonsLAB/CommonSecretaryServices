@@ -1,6 +1,11 @@
-# Tickets einer Web-Instanz (Wellen T1, T1b)
+# Tickets einer Web-Instanz (Wellen T1, T1b, T1c)
 
-Stand: 08.12.2026 (T1b). Gegenseite in KnowledgeScout: Welle T2.
+Stand: 09.12.2026 (T1c). Gegenseite in KnowledgeScout: Welle T2.
+
+**Neu mit T1c** (Format des Tickets unverändert):
+- `POST /api/rag/embed-text` nimmt Tickets an (sofort): Das Gerät rechnet die Einbettungen für
+  den Suchindex. Antwort wie ohne Ticket (Abschnitt 3, „Einbettungen“).
+- Mit Ticket stehen weder Text noch `document_id` im Anwendungslog.
 
 **Neu mit T1b** (Format des Tickets unverändert):
 - Text-Routen `/api/transformer/template`, `/chat`, `/text` nehmen Tickets an (sofort).
@@ -21,7 +26,7 @@ Der Dienst-Schlüssel funktioniert unverändert weiter.
 
 Code: `src/core/tickets/` (Format, Bereich, Speicher, Abholen, Abbruch, Log-Schutz),
 `src/api/ticket_auth.py` (Anmeldung im API-Blueprint), Tests: `.tests/test_tickets.py`,
-`.tests/test_tickets_t1b.py`.
+`.tests/test_tickets_t1b.py`, `.tests/test_tickets_t1c.py`.
 
 ---
 
@@ -30,7 +35,7 @@ Code: `src/core/tickets/` (Format, Bereich, Speicher, Abholen, Abbruch, Log-Schu
 ```
 Gerät ──(1) Auftrag──▶ Web-Instanz: prüft Rechte, stellt Ticket aus
 Gerät ──(2) POST <pfad> + X-Secretary-Ticket──▶ Secretary
-        ◀── sofort: Ergebnis-JSON         (Bild-OCR, Bildanalyse, Text)
+        ◀── sofort: Ergebnis-JSON         (Bild-OCR, Bildanalyse, Text, Einbettungen)
         ◀── Job: 202 + job.id + abholschluessel   (PDF, Mistral-OCR, Office, Audio, Video)
 Gerät ──(3) GET /api/jobs/<id> oder /stream + X-Secretary-Job-Key──▶ Secretary
 Gerät ──(4) GET <teile> + X-Secretary-Job-Key──▶ Secretary (Downloads)
@@ -114,7 +119,7 @@ Dateigröße + Puffer (z. B. 64 KiB) eintragen.
 
 ## 3. Routen, die Tickets annehmen
 
-Alle `POST`, Formular wie bisher (ohne `callback_url`, ohne `wait_ms`):
+Alle `POST`, Formular wie bisher (ohne `callback_url`, ohne `wait_ms`, ohne `url`):
 
 | Pfad | Art | Antwort |
 |---|---|---|
@@ -128,14 +133,44 @@ Alle `POST`, Formular wie bisher (ohne `callback_url`, ohne `wait_ms`):
 | `/api/transformer/template` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
 | `/api/transformer/chat` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
 | `/api/transformer/text` | sofort (seit T1b) | Ergebnis-JSON wie bisher |
+| `/api/rag/embed-text` | sofort (seit T1c) | Abschnitte mit Vektoren wie bisher |
 
 **Sofort** heißt: Das Ergebnis steht in der Antwort, kein `abholschluessel`, nichts abzuholen;
 der Arbeitsordner der Anfrage wird nach dem Senden der Antwort gelöscht.
 
 **Text-Routen:** Formular bzw. JSON wie bisher (Chat nur JSON). `max_bytes` gilt für den ganzen
 Körper, also Text, Vorlage, Kontext und Nachrichten zusammen. `wait_ms > 0` und `callback_url`
-sind auch hier nicht erlaubt. `/template` mit `url` statt `text` ist möglich; der Secretary holt
-die Seite dann selbst (mit SSRF-Schutz), das Ticket deckt das wie jede andere Anfrage.
+sind auch hier nicht erlaubt, ebenso `url` (seit T1b gesperrt, 400 `TICKET_OPTION_NOT_ALLOWED`):
+`/template` braucht mit Ticket `text`.
+
+### Einbettungen mit Ticket (T1c)
+
+`POST /api/rag/embed-text`, JSON (`Content-Type: application/json`) oder Formular, Felder wie
+ohne Ticket: `markdown` (Pflicht, nicht leer), optional `document_id`, `chunk_size`,
+`chunk_overlap`, `embedding_model`, `embedding_dimensions`, `metadata` (Objekt bzw. JSON-Text).
+`max_bytes` gilt für den ganzen Körper. Der Secretary zerlegt den Text in Abschnitte, lässt sie
+beim Einbettungs-Anbieter (Voyage) einbetten und gibt alles zurück; er speichert nichts, es gibt
+keinen Cache und keine Dateien. `callback_url`, `wait_ms` und `url` sind wie überall gesperrt.
+
+Antwort (200, Auszug):
+
+```json
+{"status": "success",
+ "request": {"processor": "rag", "parameters": {"endpoint": "embed_text", "document_id": "…", …}},
+ "process": {"id": "…", "main_processor": "RAGProcessor", "llm_info": {"requests": […], "total_tokens": …, "total_cost": …}, …},
+ "data": {"document_id": "…",
+          "chunks": [{"text": "…", "chunk_index": 0, "document_id": "…",
+                      "embedding": [0.01, …], "heading_context": "…",
+                      "start_char": 0, "end_char": 812, "metadata": {…}}],
+          "total_chunks": 1, "embedding_model": "voyage-3-large", "embedding_dimensions": 2048,
+          "created_at": "…", "metadata": {…}},
+ "error": null}
+```
+
+`embedding_dimensions` ist die Länge der gelieferten Vektoren (bei Abweichung von der
+Anforderung gilt die gelieferte). Ohne `embedding_model`/`embedding_dimensions` gelten die
+Vorgaben des Secretary (`processors.rag`, heute `voyage-3-large`, 2048). Fehler: 400 mit
+`error.code` `MISSING_MARKDOWN` bzw. `ProcessingError`, 500 `INTERNAL_ERROR`.
 
 Weitere `/api/transformer/*`-Routen nehmen **kein** Ticket an:
 
@@ -334,6 +369,7 @@ Sammlung per TTL ab (z. B. Audio/Transformer 30 Tage).
 
 Erledigt mit T1b: Text-Routen mit Ticket (Abschnitt 3 und 5), hängende Jobs und Abbrechen
 (Abschnitt 5a), Feldinhalte im Anwendungslog und `LLM_JSON_DEBUG_DIR` (Abschnitt 5).
+Erledigt mit T1c: Einbettungen (`/api/rag/embed-text`) mit Ticket (Abschnitt 3).
 
 Weiter offen:
 
@@ -364,6 +400,7 @@ Arbeit schickt:
   Bilder bei Bild-OCR und Bildanalyse an das eingestellte Bildmodell.
 - **Transkription:** Audio-Abschnitte (auch die Tonspur von Videos) gehen an den eingestellten
   Transkriptions-Anbieter (z. B. OpenAI), samt Kontext aus `prompt` und `keywords`.
+- **Einbettungen (T1c):** die Textabschnitte gehen an den Einbettungs-Anbieter (Voyage).
 - **Text-Routen, Vorlagen, Übersetzung:** Text, Vorlage, Kontext und Chat-Nachrichten gehen an
   den eingestellten Chat-Anbieter (z. B. OpenAI, Mistral, OpenRouter).
 
