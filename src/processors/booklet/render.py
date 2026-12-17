@@ -234,6 +234,7 @@ class BookletRenderer:
         """
         try:
             from weasyprint import CSS, HTML  # type: ignore
+            from weasyprint.text.fonts import FontConfiguration  # type: ignore
         except Exception as e:  # ImportError oder OSError bei fehlendem Pango
             raise ProcessingError(
                 "PDF-Renderer nicht verfügbar: WeasyPrint konnte nicht geladen werden "
@@ -243,10 +244,13 @@ class BookletRenderer:
         html = self.render_html(request, images)
         (work_dir / "heft.html").write_text(html, encoding="utf-8")
 
-        stylesheet = CSS(filename=str(self.template_dir / "print.css"))
+        # Ohne FontConfiguration überspringt WeasyPrint die @font-face-Regeln aus print.css
+        # und Fontconfig nimmt stumm eine Systemschrift (im Container DejaVu statt Jost).
+        font_config = FontConfiguration()
+        stylesheet = CSS(filename=str(self.template_dir / "print.css"), font_config=font_config)
         document = HTML(string=html, base_url=str(work_dir))
         raw_path = work_dir / RAW_PDF_FILENAME
-        document.write_pdf(str(raw_path), stylesheets=[stylesheet])
+        document.write_pdf(str(raw_path), stylesheets=[stylesheet], font_config=font_config)
 
         report = self._finalize_pdf(raw_path, work_dir / PDF_FILENAME, request.title)
         try:
