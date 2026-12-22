@@ -11,10 +11,10 @@ from src.core.llm.ocr_cost import (
 )
 
 
-def test_cost_one_dollar_per_thousand_pages() -> None:
-    assert estimate_mistral_ocr_cost(1000) == 1.0
-    assert estimate_mistral_ocr_cost(6) == 0.006
-    assert estimate_mistral_ocr_cost(1) == 0.001
+def test_cost_four_dollars_per_thousand_pages() -> None:
+    assert estimate_mistral_ocr_cost(1000) == 4.0
+    assert estimate_mistral_ocr_cost(6) == 0.024
+    assert estimate_mistral_ocr_cost(1) == 0.004
 
 
 def test_cost_zero_pages_is_zero() -> None:

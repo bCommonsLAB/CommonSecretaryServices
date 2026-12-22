@@ -35,7 +35,7 @@ Fortschritts-Rückrufe tragen ihn nicht.
   "process_id": "job-6f1c…",
   "requests": [
     { "purpose": "mistral_ocr", "model": "mistral-ocr-latest", "unit": "pages",
-      "tokens": 0, "prompt_tokens": null, "completion_tokens": null, "pages": 12, "cost": 0.012 },
+      "tokens": 0, "prompt_tokens": null, "completion_tokens": null, "pages": 12, "cost": 0.048 },
     { "purpose": "transcription", "model": "gpt-transcribe", "unit": "seconds",
       "tokens": 0, "prompt_tokens": null, "completion_tokens": null, "seconds": 276.0, "cost": 0.0207 },
     { "purpose": "template_transform", "model": "google/gemini-2.5-flash", "unit": "tokens",

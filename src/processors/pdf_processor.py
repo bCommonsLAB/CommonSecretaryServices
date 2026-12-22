@@ -521,7 +521,7 @@ class PDFProcessor(CacheableProcessor[PDFProcessingResult]):
         """
         Schreibt Mistral-OCR-Kosten in llm_info und den Dashboard-Tracker.
 
-        Preis: 1 USD / 1000 Seiten. OCR hat keine Tokens: 0 Tokens, die
+        Preis: siehe core/llm/ocr_cost.py. OCR hat keine Tokens: 0 Tokens, die
         Abrechnungsgroesse steht in ``pages``.
         """
         pages: int = extract_mistral_ocr_pages(ocr_json)
