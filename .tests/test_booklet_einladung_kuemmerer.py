@@ -81,8 +81,10 @@ class TestGeometry(unittest.TestCase):
         nine = portrait_positions_mm(9)
         self.assertEqual(nine[0], (84, 0))
         self.assertEqual({top for _, top in nine}, {0})
-        # Die zehnte Person steht rechtsbündig in der zweiten Reihe
-        self.assertEqual(portrait_positions_mm(10)[9], (0, 12))
+        # Die zehnte Person steht rechtsbündig in der untersten Reihe, die erste Reihe rückt nach oben
+        ten = portrait_positions_mm(10)
+        self.assertEqual(ten[0], (84, -12))
+        self.assertEqual(ten[9], (0, 0))
 
     def test_portrait_square_is_gray_and_never_upscaled(self) -> None:
         big = portrait_square(Image.new("RGB", (900, 1400), (200, 40, 40)))

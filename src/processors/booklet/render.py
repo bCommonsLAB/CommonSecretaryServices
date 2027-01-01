@@ -66,24 +66,26 @@ CONTENT_TYPES = ("cover", "divider", "project")
 BRAND_NAMES = ("b*coop", "bcoop", "b-coop", "b coop")
 BRAND_LOGO_FILE = "assets/bcoop-logo.svg"
 
-# Porträts rechts oben im Foto der Projektseite: 14 mm, Überlappung wie auf der Website
+# Porträts rechts unten im Foto der Projektseite: 14 mm, Überlappung wie auf der Website
 PORTRAIT_OVERLAP_MM = 3.5
 PORTRAIT_ROW_STEP_MM = 12.0
 
 
 def portrait_positions_mm(count: int) -> List[Tuple[float, float]]:
     """
-    (Abstand von rechts, Abstand von oben) je Porträt, bezogen auf die rechte obere Ecke der Reihe.
+    (Abstand von rechts, Abstand von oben) je Porträt, bezogen auf die rechte obere Ecke der untersten Reihe.
 
     Alle Personen werden gedruckt, ohne Zähler. Bis PORTRAITS_PER_ROW stehen sie in einer Reihe,
-    weitere rechtsbündig darunter. Die Lesereihenfolge läuft von links nach rechts.
+    weitere rechtsbündig in Reihen darunter. Die unterste Reihe steht fest über dem Balken, darum
+    wachsen zusätzliche Reihen nach oben (negativer Abstand). Gelesen wird von links nach rechts.
     """
     step = PORTRAIT_MM - PORTRAIT_OVERLAP_MM
+    last_row = (max(1, count) - 1) // PORTRAITS_PER_ROW
     positions: List[Tuple[float, float]] = []
     for index in range(max(0, count)):
         row, column = divmod(index, PORTRAITS_PER_ROW)
         in_row = min(PORTRAITS_PER_ROW, count - row * PORTRAITS_PER_ROW)
-        positions.append(((in_row - 1 - column) * step, row * PORTRAIT_ROW_STEP_MM))
+        positions.append(((in_row - 1 - column) * step, (row - last_row) * PORTRAIT_ROW_STEP_MM))
     return positions
 
 

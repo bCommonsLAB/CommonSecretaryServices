@@ -7,7 +7,7 @@
   {% elif page.organization %}<span class="brand">{{ page.organization }}</span>{% endif %}
 </div>
 {% if page.caretakers %}
-{# Alle Kümmerer:innen rechts oben im Foto, rechts bündig mit Logo und QR-Code #}
+{# Alle Kümmerer:innen rechts unten im Foto, rechts bündig mit Logo und QR-Code #}
 <div class="caretakers">
   {% for person in page.caretakers %}
   <div class="portrait" style="right: {{ person.right_mm }}mm; top: {{ person.top_mm }}mm">{% if person.image %}<img src="{{ person.image }}" alt="">{% else %}<span class="initials">{{ person.initials }}</span>{% endif %}</div>

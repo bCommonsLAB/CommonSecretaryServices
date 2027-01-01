@@ -158,12 +158,12 @@ body { margin: 0; }
   color: #b22222;
 }
 
-/* Kümmerer-Porträts: rund, 14 mm, alle rechts oben im Foto, 6 mm von oben und 10 mm vom
+/* Kümmerer-Porträts: rund, 14 mm, alle unten im Foto, 2 mm über der Akzentlinie und 10 mm vom
    rechten Rand wie Logo und QR-Code. So bleibt das Thema links im Balken stehen. Graustufen und weißer Rand wie auf der Website,
    Initialen auf hellem Grau, wenn kein Bild vorliegt oder die Zustimmung fehlt. */
 .caretakers {
   position: absolute;
-  right: 10mm; top: 6mm;
+  right: 10mm; top: 39mm;
   width: 100mm; height: 14mm;
 }
 .portrait {

@@ -11,7 +11,7 @@ Gerendert von `src/processors/booklet/render.py` mit WeasyPrint.
 | `text/default.html`, `text/impressum.html` | Textseiten |
 | `text/intro.html`, `text/outro.html`, `text/_backdrop.html` | Einladung und Mitmachen: Hintergrundbild randlos im Marken-Duoton (`image_url`, 126 × 126 mm), helles Textfeld mit `kicker`, Überschrift, Markdown und QR |
 | `divider.html` | Zwischenblatt |
-| `project.html` | Projektseite nach der Figma-Schablone, mit Kümmerer-Porträts (`caretakers`, 14 mm, Graustufen, alle, bis neun je Reihe) rechts oben im Foto |
+| `project.html` | Projektseite nach der Figma-Schablone, mit Kümmerer-Porträts (`caretakers`, 14 mm, Graustufen, alle, bis neun je Reihe) rechts unten im Foto |
 | `blank.html` | Leerseite |
 | `back.html` | Rückseite |
 | `fonts/` | Jost Regular und Bold, SIL Open Font License (`OFL.txt`), Platzhalter für Ageo |
