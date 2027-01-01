@@ -19,7 +19,7 @@ that is 1488 x 685 px.
 - THEMES: Dict[str, Theme] - all themes by key
 - resolve_theme(): Theme - theme by key, label or bwiki enum value, default `marke`
 - hex_to_rgb(): Tuple[int, int, int]
-- PAGE_MM, BLEED_MM, PHOTO_MM, PHOTO_PX, BACKDROP_MM, BACKDROP_PX, PORTRAIT_MM, PORTRAIT_PX, MAX_PORTRAITS, DPI_READY, DPI_BORDERLINE, CONTRAST, JPEG_QUALITY
+- PAGE_MM, BLEED_MM, PHOTO_MM, PHOTO_PX, BACKDROP_MM, BACKDROP_PX, PORTRAIT_MM, PORTRAIT_PX, PORTRAITS_PER_ROW, DPI_READY, DPI_BORDERLINE, CONTRAST, JPEG_QUALITY
 
 @usedIn
 - src.processors.booklet.duotone
@@ -66,7 +66,8 @@ BACKDROP_PX: Tuple[int, int] = (
 # Kümmerer-Porträts auf der Projektseite: rund, 14 mm, Graustufen wie auf der Website
 PORTRAIT_MM: int = 14
 PORTRAIT_PX: int = int(round(PORTRAIT_MM / MM_PER_INCH * DPI_READY))  # 165
-MAX_PORTRAITS: int = 3
+# Neun Porträts mit Überlappung sind 98 mm breit und füllen den Satzspiegel von 100 mm
+PORTRAITS_PER_ROW: int = 9
 
 
 def photo_frame_for(page_type: str) -> Tuple[Tuple[int, int], Tuple[int, int]]:
