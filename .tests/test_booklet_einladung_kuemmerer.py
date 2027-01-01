@@ -16,7 +16,7 @@ from PIL import Image
 from src.core.models.booklet import BookletPage, BookletRequest
 from src.core.resource_tracking import ResourceCalculator
 from src.processors.booklet.images import portrait_square
-from src.processors.booklet.render import BookletRenderer, portrait_row_width_mm
+from src.processors.booklet.render import BookletRenderer, portrait_positions_mm
 from src.processors.booklet.tokens import BACKDROP_PX, PORTRAIT_PX, photo_frame_for
 from src.processors.booklet_processor import BookletProcessor
 
@@ -73,12 +73,18 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(px, BACKDROP_PX)
         self.assertEqual(px, (1488, 1488))
 
-    def test_portrait_row_width(self) -> None:
-        self.assertEqual(portrait_row_width_mm(0), 0)
-        self.assertEqual(portrait_row_width_mm(1), 14)
-        self.assertEqual(portrait_row_width_mm(2), 24.5)
-        # Ab vier Personen: drei Porträts und ein Zähler
-        self.assertEqual(portrait_row_width_mm(5), 4 * 14 - 3 * 3.5)
+    def test_portrait_positions(self) -> None:
+        self.assertEqual(portrait_positions_mm(0), [])
+        self.assertEqual(portrait_positions_mm(1), [(0, 0)])
+        self.assertEqual(portrait_positions_mm(3), [(21, 0), (10.5, 0), (0, 0)])
+        # Neun passen in eine Reihe: 84 mm Versatz plus 14 mm Porträt, Satzspiegel 100 mm
+        nine = portrait_positions_mm(9)
+        self.assertEqual(nine[0], (84, 0))
+        self.assertEqual({top for _, top in nine}, {0})
+        # Die zehnte Person steht rechtsbündig in der untersten Reihe, die erste Reihe rückt nach oben
+        ten = portrait_positions_mm(10)
+        self.assertEqual(ten[0], (84, -12))
+        self.assertEqual(ten[9], (0, 0))
 
     def test_portrait_square_is_gray_and_never_upscaled(self) -> None:
         big = portrait_square(Image.new("RGB", (900, 1400), (200, 40, 40)))
@@ -133,19 +139,21 @@ class TestPagesWithPortraitsAndBackdrop(unittest.TestCase):
         self.assertEqual(status[("garten", 0)], "ready")
         self.assertEqual(status[("garten", 1)], "missing")
         self.assertEqual(status[("viele", 0)], "error")
-        # Nur die ersten drei werden aufbereitet, der Rest ist ein Zähler
-        self.assertNotIn(("viele", 3), status)
+        # Alle werden aufbereitet, auch ab der vierten Person
+        self.assertEqual(status[("viele", 4)], "missing")
         work = Path(self.images.work_dir) / "images"
         self.assertTrue((work / "garten-portrait-1.jpg").is_file())
         self.assertIn("images/garten-portrait-1.jpg", self.images.assets)
 
-    def test_html_has_portraits_counter_and_backdrop(self) -> None:
+    def test_html_has_all_portraits_and_backdrop(self) -> None:
         html = BookletRenderer().render_html(self.request, self.images)
         self.assertIn('src="images/garten-portrait-1.jpg"', html)
         self.assertIn('<span class="initials">MK</span>', html)
         self.assertIn('<span class="initials">A1</span>', html)  # Ladefehler: Initialen
-        self.assertIn('<span class="initials">+2</span>', html)
-        self.assertIn('style="left: 40.5mm"', html)  # Kategorie hinter zwei Porträts: 13 + 24,5 + 3 mm
+        self.assertIn('<span class="initials">E5</span>', html)  # fünfte Person statt Zähler
+        self.assertNotIn('<span class="initials">+', html)
+        self.assertIn('style="right: 10.5mm; top: 0.0mm"', html)  # erstes von zwei Porträts
+        self.assertIn('<span class="category">NATUR</span>', html)  # Thema bleibt links im Balken
         self.assertIn('class="backdrop" src="images/einladung.jpg"', html)
         self.assertIn('<div class="kicker">Einladung</div>', html)
         self.assertIn("<ol>", html)

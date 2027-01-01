@@ -35,7 +35,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 from urllib.parse import urlparse
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
 import markdown as markdown_lib
@@ -45,7 +45,7 @@ from markupsafe import Markup
 
 from src.core.exceptions import ProcessingError
 from src.core.models.booklet import DEFAULT_TEMPLATE, BookletPage, BookletRequest, BookletResult
-from src.processors.booklet.tokens import MAX_PORTRAITS, PORTRAIT_MM, THEMES, hex_to_rgb, resolve_theme
+from src.processors.booklet.tokens import PORTRAIT_MM, PORTRAITS_PER_ROW, THEMES, hex_to_rgb, resolve_theme
 
 TEMPLATES_ROOT: Path = Path(__file__).resolve().parents[3] / "templates" / "booklet"
 PDF_FILENAME = "heft.pdf"
@@ -66,17 +66,27 @@ CONTENT_TYPES = ("cover", "divider", "project")
 BRAND_NAMES = ("b*coop", "bcoop", "b-coop", "b coop")
 BRAND_LOGO_FILE = "assets/bcoop-logo.svg"
 
-# Porträt-Reihe auf der Projektseite (Figma „Heft · 120 × 120 mm“): 14 mm, Überlappung wie auf der Website
+# Porträts rechts unten im Foto der Projektseite: 14 mm, Überlappung wie auf der Website
 PORTRAIT_OVERLAP_MM = 3.5
-PORTRAIT_GAP_MM = 3.0
+PORTRAIT_ROW_STEP_MM = 12.0
 
 
-def portrait_row_width_mm(count: int) -> float:
-    """Breite der Porträt-Reihe inklusive Zähler; der Themenbegriff rückt um diesen Wert ein."""
-    if count <= 0:
-        return 0.0
-    slots = min(count, MAX_PORTRAITS) + (1 if count > MAX_PORTRAITS else 0)
-    return slots * PORTRAIT_MM - (slots - 1) * PORTRAIT_OVERLAP_MM
+def portrait_positions_mm(count: int) -> List[Tuple[float, float]]:
+    """
+    (Abstand von rechts, Abstand von oben) je Porträt, bezogen auf die rechte obere Ecke der untersten Reihe.
+
+    Alle Personen werden gedruckt, ohne Zähler. Bis PORTRAITS_PER_ROW stehen sie in einer Reihe,
+    weitere rechtsbündig in Reihen darunter. Die unterste Reihe steht fest über dem Balken, darum
+    wachsen zusätzliche Reihen nach oben (negativer Abstand). Gelesen wird von links nach rechts.
+    """
+    step = PORTRAIT_MM - PORTRAIT_OVERLAP_MM
+    last_row = (max(1, count) - 1) // PORTRAITS_PER_ROW
+    positions: List[Tuple[float, float]] = []
+    for index in range(max(0, count)):
+        row, column = divmod(index, PORTRAITS_PER_ROW)
+        in_row = min(PORTRAITS_PER_ROW, count - row * PORTRAITS_PER_ROW)
+        positions.append(((in_row - 1 - column) * step, (row - last_row) * PORTRAIT_ROW_STEP_MM))
+    return positions
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
@@ -178,16 +188,17 @@ class BookletRenderer:
             show_logo = brand_logo is not None and (is_brand or page.type == "cover")
             caretakers = []
             if page.type == "project":
-                for index, person in enumerate(page.caretakers[:MAX_PORTRAITS]):
+                positions = portrait_positions_mm(len(page.caretakers))
+                for index, person in enumerate(page.caretakers):
+                    right_mm, top_mm = positions[index]
                     portrait = portrait_files.get((page.id, index))
                     caretakers.append({
                         "initials": person.initials,
                         "name": person.name,
                         "image": f"images/{portrait}" if portrait else None,
-                        "left_mm": index * (PORTRAIT_MM - PORTRAIT_OVERLAP_MM),
+                        "right_mm": right_mm,
+                        "top_mm": top_mm,
                     })
-            caretakers_more = max(0, len(page.caretakers) - MAX_PORTRAITS) if page.type == "project" else 0
-            row_mm = portrait_row_width_mm(len(page.caretakers)) if page.type == "project" else 0.0
             contexts.append({
                 "type": page.type,
                 "id": page.id,
@@ -209,10 +220,6 @@ class BookletRenderer:
                 "organization": organization,
                 "brand_logo_svg": brand_logo if show_logo else None,
                 "caretakers": caretakers,
-                "caretakers_more": caretakers_more,
-                "caretakers_more_left_mm": MAX_PORTRAITS * (PORTRAIT_MM - PORTRAIT_OVERLAP_MM),
-                # Kategorie im Balken rückt hinter die Porträts; 13 mm = Satzspiegel plus Beschnitt
-                "category_left_mm": round(13 + row_mm + PORTRAIT_GAP_MM, 2) if row_mm else None,
             })
         return pad_to_multiple_of_four(contexts)
 
@@ -364,7 +371,7 @@ __all__ = [
     "BookletRenderer",
     "make_mail_copy",
     "pad_to_multiple_of_four",
-    "portrait_row_width_mm",
+    "portrait_positions_mm",
     "TEMPLATES_ROOT",
     "PDF_FILENAME",
     "MAIL_PDF_FILENAME",

@@ -54,7 +54,6 @@ from src.processors.booklet.images import crop_to_frame, load_image, portrait_sq
 from src.processors.booklet.tokens import (
     DPI_BORDERLINE,
     JPEG_QUALITY,
-    MAX_PORTRAITS,
     Theme,
     photo_frame_for,
     readiness,
@@ -146,7 +145,7 @@ class BookletProcessor(BaseProcessor[BookletResult]):
         for page in request.pages:
             if page.type != "project":
                 continue
-            for index, caretaker in enumerate(page.caretakers[:MAX_PORTRAITS]):
+            for index, caretaker in enumerate(page.caretakers):
                 portrait = self._prepare_portrait(page.id, index, caretaker.image_url, images_dir)
                 portraits.append(portrait)
                 if portrait.file:
